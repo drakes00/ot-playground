@@ -1,8 +1,9 @@
 # VirtuaPlant Web — Architecture
 
-**Status:** Draft v1.0 (2026-09-10). Backend/protocol design is settled; frontend
-implementation details and the physics engine choice are still open (see
-"Open Questions" below).
+**Status:** Draft v1.2 (2026-09-10). Backend/protocol design is settled,
+including the physics/World Simulation approach (§3.2); World Simulation
+is implemented and verified end-to-end on the backend (Week 3). Frontend
+implementation hasn't started yet (Week 4) — see "Open Questions" below.
 
 ## 1. Overview
 
@@ -86,8 +87,17 @@ viewers in sync, matches how a real PLC/HMI relationship works (the PLC
 owns the process state, the HMI only observes it), and keeps state
 consistent when attack scripts manipulate the plant externally.
 
-Implementation library is not yet chosen (candidates: `matter.js` and
-similar 2D physics engines for Node.js — see §7).
+**Decided (2026-09-10): hand-rolled 1D motion, no physics engine
+dependency.** `matter.js` (and similar rigid-body 2D physics engines) was
+the earlier candidate, but the actual physical process here doesn't need
+one: bottles move in a straight line along the conveyor with no rotation,
+no gravity, and no multi-body collision resolution — a general-purpose
+physics engine would add dependency weight and simulation-loop complexity
+for something that reduces to `position += speed` per scan tick plus a
+threshold check. This is exactly the case CLAUDE.md's constraint #4
+(compact, SBC-friendly) anticipated. Implemented in
+`backend/src/worldSim.js`, driven synchronously off the Soft-PLC's own
+scan tick (see §3.2.1) rather than an independent timer.
 
 The original implementation had no lifecycle management for generated
 objects (bottles/liquid drops accumulated indefinitely once spawned, with
@@ -101,8 +111,47 @@ live object count naturally small (roughly the same order as the number of
 bottles that fit on the conveyor at a time) without needing a separate
 artificial cap or scheduled cleanup pass. Liquid-drop objects (if modeled
 as discrete particles rather than a fill-level number) should follow the
-same rule — removed once absorbed/off-screen, not accumulated. This is a
-Week 3 implementation detail now, not an open design question.
+same rule — removed once absorbed/off-screen, not accumulated.
+
+### 3.2.1 World Simulation model (Week 3, implemented)
+
+- **Model:** each bottle is `{ position, fillLevel }` along a single
+  linear conveyor axis, `0` (spawn) to `CONVEYOR_LENGTH` (discharge). All
+  bottles on the belt move together, one motor for the whole conveyor —
+  matching the physical setup (and the original `world.py`).
+- **Sensors, derived from bottle state:** `CONTACT` is true iff a bottle
+  currently sits at `STATION_POSITION` (where the nozzle and both sensors
+  are physically located); `LEVEL` is true iff the bottle at the station
+  has `fillLevel >= BOTTLE_CAPACITY`. Both are recomputed fresh from
+  current bottle state every scan — there's no separate flag to keep in
+  sync.
+- **Motion/fill, driven by the Soft-PLC's computed outputs:** while
+  `MOTOR` is true, every bottle's `position` advances by
+  `CONVEYOR_SPEED`; while `NOZZLE` is true, the bottle at the station gets
+  `+= FILL_RATE` to its `fillLevel` (clamped at `BOTTLE_CAPACITY`).
+- **Spawn/discharge:** a new empty bottle spawns at position `0` every
+  `SPAWN_INTERVAL_TICKS`, provided the spawn point is clear; a bottle is
+  removed once its position exceeds `CONVEYOR_LENGTH` (§3.2's "only
+  in-flight bottles" rule). All constants live in `backend/src/registers.js`.
+- **Coupling order with the Soft-PLC, once per scan (`server.js`):**
+  1. `world.getSensors()` — read the physical state as it stood at the
+     *start* of this scan.
+  2. Feed those into the Soft-PLC (`plc.setDiscreteInput`).
+  3. `plc.tick()` — the state machine computes `MOTOR`/`NOZZLE` from the
+     sensors just set (§6.1 steps 1–3).
+  4. `world.advance({ MOTOR, NOZZLE })` — the physical process reacts to
+     *this* scan's freshly computed outputs, ready to be read as sensors
+     on the *next* scan.
+
+  This mirrors a real PLC scan cycle (inputs → logic → outputs, then the
+  physical process responds before the next scan reads it again) and
+  intentionally uses a single clock (the Soft-PLC's own `tick` event)
+  rather than two independent `setInterval`s, so the two can't drift out
+  of step with each other.
+- **Not yet done:** liquid-drop rendering detail (if modeled at all — a
+  single `fillLevel` number may be enough for the World View), and
+  tuning the simulation-unit constants for how the frontend will actually
+  render/scale the scene (Week 4).
 
 ### 3.3 Modbus TCP Server (backend)
 
@@ -310,7 +359,7 @@ of the "Attack-surface usability" item under §9.
 | Browser ↔ backend | WebSocket (port 3000) | |
 | External ↔ backend (attack surface) | Modbus TCP (port 502) | Exposed outside the container |
 | Modbus TCP server library | [`modbus-serial`](https://www.npmjs.com/package/modbus-serial) | `ServerTCP` class; actively maintained (releases into 2026) |
-| 2D physics engine (backend) | Not yet chosen | Candidate: `matter.js`; to be verified during implementation |
+| Physics (backend) | Hand-rolled 1D motion, no library | Decided 2026-09-10 — see §3.2; `matter.js` was the earlier candidate but not needed |
 
 **Target deployment environment:** a small single-board computer (e.g.
 Raspberry Pi), as a possible bridge to real GPIO-connected hardware (see
@@ -320,10 +369,6 @@ the stack — not just in the control logic.
 
 ## 9. Open Questions / Future Work
 
-- **Physics engine.** Whether a JS 2D physics library (e.g. `matter.js`)
-  can adequately reproduce the original's pymunk-based behavior on
-  resource-constrained hardware is unverified; to be checked when
-  implementation starts.
 - **GPIO / real hardware bridge (stretch goal).** The project proposal
   describes bridging simulated tags to a Raspberry Pi's GPIO pins to
   drive/read real actuators and sensors mirroring the simulation. How this

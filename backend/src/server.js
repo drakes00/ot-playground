@@ -13,14 +13,28 @@
  * — see test/softPlc.test.js, all 6 cases pass. (Written in a cloud
  * sandbox that couldn't reach the npm registry to install/run this
  * itself — verification happened afterward, on Mai's own machine.)
+ *
+ * ✅ VERIFIED (2026-09-10, Week 3, on Mai's machine): the World Simulation
+ * (worldSim.js) wiring below — `npm start`, then
+ * `node test/manual-websocket-check.js` — a bottle spawns and its
+ * position advances across `state_update` messages, all 4 checks passed.
+ * `node test/manual-modbus-check.js` also passes cleanly on a freshly
+ * restarted server (see the note in that file: since the World
+ * Simulation's state is a long-running part of the same server process,
+ * a bottle left over from an earlier manual check can still be sitting
+ * at the station when this one starts — that's correct persistent-state
+ * behavior, not a bug, but it does mean this script's "no bottle yet"
+ * assumptions only hold right after a restart).
  */
 
 const ModbusRTU = require('modbus-serial');
 const WebSocket = require('ws');
 const { SoftPlc } = require('./softPlc');
+const { WorldSim } = require('./worldSim');
 const { COILS, DISCRETE_INPUTS, MODBUS_PORT, WEBSOCKET_PORT } = require('./registers');
 
 const plc = new SoftPlc();
+const world = new WorldSim();
 
 // --- Modbus TCP server (ARCHITECTURE.md §3.3, §5.1) ---------------------
 // Vector API per modbus-serial's ServerTCP docs: getCoil/setCoil for
@@ -83,7 +97,7 @@ modbusServer.on('socketError', (err) => {
 // --- WebSocket server (ARCHITECTURE.md §3.4, §5.2) -----------------------
 const wss = new WebSocket.Server({ port: WEBSOCKET_PORT });
 
-function stateUpdateMessage(state) {
+function stateUpdateMessage(state, bottles) {
   return JSON.stringify({
     type: 'state_update',
     payload: {
@@ -92,16 +106,14 @@ function stateUpdateMessage(state) {
       NOZZLE: state.NOZZLE,
       LEVEL: state.LEVEL,
       CONTACT: state.CONTACT,
-      // World Simulation (ARCHITECTURE.md §3.2) doesn't exist yet (Week 3)
-      // — placeholder until it can supply real render-ready bottle objects.
-      bottles: [],
+      bottles, // [{ position, fillLevel }, ...] — ARCHITECTURE.md §3.2
     },
   });
 }
 
 wss.on('connection', (ws) => {
   // On connect (and equally on reconnect), send a full snapshot immediately.
-  ws.send(stateUpdateMessage(plc.getState()));
+  ws.send(stateUpdateMessage(plc.getState(), world.getState().bottles));
 
   ws.on('message', (raw) => {
     let msg;
@@ -121,7 +133,20 @@ wss.on('connection', (ws) => {
 });
 
 plc.on('tick', (state) => {
-  const msg = stateUpdateMessage(state);
+  // Drive the World Simulation off the Soft-PLC's own scan tick, using
+  // the outputs it just computed this scan (ARCHITECTURE.md §6.1 step 4).
+  // This keeps a single clock for both instead of two independent timers
+  // racing each other — see worldSim.js's class doc for why.
+  world.advance({ MOTOR: state.MOTOR, NOZZLE: state.NOZZLE });
+
+  // Feed back the sensor readings the World Simulation now has, so the
+  // *next* scan's tick() reads them at the top (real PLC scan order:
+  // read inputs -> compute -> write outputs, repeated every scan).
+  const sensors = world.getSensors();
+  plc.setDiscreteInput('CONTACT', sensors.CONTACT);
+  plc.setDiscreteInput('LEVEL', sensors.LEVEL);
+
+  const msg = stateUpdateMessage(state, world.getState().bottles);
   for (const client of wss.clients) {
     if (client.readyState === WebSocket.OPEN) {
       client.send(msg);

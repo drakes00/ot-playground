@@ -12,13 +12,19 @@
  *
  * What it checks:
  *   - Writing the RUN coil (addr 0) works and the plant reaches IDLE
- *     (MOTOR=1, NOZZLE=0) since no bottle is present (CONTACT/LEVEL are
- *     Discrete Inputs — sensor-only, so this script can't drive them;
- *     that needs the World Simulation, Week 3).
+ *     (MOTOR=1, NOZZLE=0) since no bottle is present yet.
  *   - Forcing the MOTOR coil (addr 1) off directly lands immediately...
  *   - ...but reverts back to the state machine's own value within one
  *     scan tick (~100ms) — the key ARCHITECTURE.md §6.1 behavior.
  *   - RUN itself, once written, is NOT reverted by the scan loop.
+ *
+ * Note (Week 3): CONTACT/LEVEL are now driven by the World Simulation
+ * (worldSim.js) instead of always reading false — but this script still
+ * finishes well inside `SPAWN_INTERVAL_TICKS` (the first bottle doesn't
+ * spawn until ~1.5s in), so the checks below still assume no bottle is
+ * present yet. If you make this script run longer, CONTACT/LEVEL will
+ * eventually flip once a bottle arrives — see manual-websocket-check.js
+ * for a check that specifically exercises bottle spawning/movement.
  */
 
 const ModbusRTU = require('modbus-serial');

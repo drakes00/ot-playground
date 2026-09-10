@@ -28,6 +28,27 @@ const MODBUS_PORT = 502;
 const WEBSOCKET_PORT = 3000;
 const SCAN_INTERVAL_MS = 100; // 10 Hz, per ARCHITECTURE.md §6.1
 
+/**
+ * World Simulation constants (ARCHITECTURE.md §3.2). All distances are
+ * arbitrary simulation units, not pixels or real-world measurements — the
+ * frontend (Week 4) decides how to scale these for rendering.
+ *
+ * STATION_POSITION is kept a whole multiple of CONVEYOR_SPEED on purpose:
+ * bottles only ever sit at multiples of CONVEYOR_SPEED (they spawn at 0
+ * and move in fixed CONVEYOR_SPEED steps), so this guarantees every
+ * bottle's position lands exactly on the station at some tick — it can't
+ * jump over the sensor window in one step. Keep that relationship if you
+ * tune these numbers.
+ */
+const WORLD = Object.freeze({
+  CONVEYOR_LENGTH: 100, // a bottle is discharged once its position exceeds this
+  STATION_POSITION: 50, // where CONTACT/LEVEL sensors and the nozzle are, along the conveyor
+  CONVEYOR_SPEED: 10, // position units moved per tick while MOTOR is true
+  FILL_RATE: 20, // fill-level units added per tick while NOZZLE is true
+  BOTTLE_CAPACITY: 100, // fill-level at which the LEVEL sensor trips
+  SPAWN_INTERVAL_TICKS: 15, // ticks between new empty bottles spawning at position 0
+});
+
 module.exports = {
   UNIT_ID,
   COILS,
@@ -35,4 +56,5 @@ module.exports = {
   MODBUS_PORT,
   WEBSOCKET_PORT,
   SCAN_INTERVAL_MS,
+  WORLD,
 };
