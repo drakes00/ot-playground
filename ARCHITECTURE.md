@@ -1,0 +1,349 @@
+# VirtuaPlant Web — Architecture
+
+**Status:** Draft v1.0 (2026-09-10). Backend/protocol design is settled; frontend
+implementation details and the physics engine choice are still open (see
+"Open Questions" below).
+
+## 1. Overview
+
+VirtuaPlant Web is a browser-based reimplementation of
+[VirtuaPlant](https://github.com/drakes00/virtuaplant), an open-source Python
+simulator of an industrial bottle-filling plant used for ICS/SCADA security
+teaching and research. The original is a desktop application (pygame +
+pymunk world view, a pymodbus-based soft-PLC, and a GTK3 HMI). This project
+ports it to a web stack so it can run and be shared as a web app, and
+exposes a real Modbus TCP interface so that Modbus-based attack scripts can
+be written and run against it — the simulator is meant to be a genuine,
+attackable ICS target for teaching purposes, not just a visual demo.
+
+This is not a line-by-line port of the original Python code. The control
+logic, data model, and process structure have been redesigned from scratch;
+only the physical process being simulated (a bottle-filling line with a
+conveyor, a fill nozzle, and two sensors) and the Modbus-based interface
+are carried over conceptually.
+
+## 2. System Architecture
+
+The system has two layers: a single Node.js backend process (the
+authoritative source of truth, running in a Docker container) and a React
+frontend served to the browser.
+
+```
+                         ┌───────────────────────────────────────────────┐
+                         │  Backend (Node.js, single process, Docker)    │
+                         │                                               │
+  Browser  ──WebSocket──▶│  WebSocket Server ─┐                         │
+  (React)                │                    ▼                         │
+                         │             Soft-PLC Module                   │
+                         │      (registers + control logic /            │
+                         │       state machine)                          │
+                         │                    │                          │
+                         │                    ▼                          │
+                         │            World Simulation                   │
+                         │        (physics: bottles, liquid,             │
+                         │         conveyor, sensors)                    │
+                         │                    ▲                          │
+  Attack scripts /        │                    │                         │
+  Modbus clients ──TCP───▶│  Modbus TCP Server ┘                         │
+                         └───────────────────────────────────────────────┘
+```
+
+- The **backend** owns all state (register values and the physical
+  simulation). It is the single source of truth; the frontend only renders
+  what the backend tells it.
+- Two independent entry points into the backend's register state:
+  - a **Modbus TCP server**, exposed outside the Docker container, for
+    genuine ICS-protocol access (attack scripts, external Modbus clients);
+  - a **WebSocket server**, for the browser (browsers cannot open raw TCP
+    sockets, so WebSocket is the only practical transport for the UI).
+- The **frontend** (React) has two views: a World View (2D rendering of the
+  physical process) and an HMI (monitoring/control panel). Neither holds
+  simulation or control logic — they just render backend-pushed state and
+  forward operator actions.
+
+## 3. Components
+
+### 3.1 Soft-PLC Module (backend)
+
+Owns the register space (Discrete Inputs and Coils — see §5) and the
+control logic: it reads sensor values, decides on actuator commands, and
+writes them back. This logic is implemented as an explicit state machine
+(§6), not as ad-hoc conditionals.
+
+In the original codebase, the "soft-PLC" process was just a register
+store with no logic, and the actual decision logic lived in the physics
+process instead — an inversion of normal ICS structure. This design
+corrects that: the Soft-PLC module is the only place where inputs are read
+and outputs are decided.
+
+### 3.2 World Simulation (backend)
+
+Runs the physics simulation (bottles, liquid drops, conveyor motion, sensor
+collision) that used to live in the original `world.py` (pygame + pymunk).
+It runs authoritatively on the backend and pushes state to the frontend
+over WebSocket, rather than running client-side. This keeps multiple
+viewers in sync, matches how a real PLC/HMI relationship works (the PLC
+owns the process state, the HMI only observes it), and keeps state
+consistent when attack scripts manipulate the plant externally.
+
+Implementation library is not yet chosen (candidates: `matter.js` and
+similar 2D physics engines for Node.js — see §7).
+
+The original implementation had no lifecycle management for generated
+objects (bottles/liquid drops accumulated indefinitely once spawned, with
+no cap and very slow off-screen cleanup). **Concrete approach for the
+reimplementation:** keep only currently in-flight bottles in the
+simulation's state — a bottle is added when it spawns at the start of the
+conveyor and removed as soon as it exits the visible/simulated area (after
+discharge), rather than accumulating every bottle ever spawned. Since the
+conveyor can only physically hold a handful of bottles at once, this keeps
+live object count naturally small (roughly the same order as the number of
+bottles that fit on the conveyor at a time) without needing a separate
+artificial cap or scheduled cleanup pass. Liquid-drop objects (if modeled
+as discrete particles rather than a fill-level number) should follow the
+same rule — removed once absorbed/off-screen, not accumulated. This is a
+Week 3 implementation detail now, not an open design question.
+
+### 3.3 Modbus TCP Server (backend)
+
+The genuine ICS protocol entry point. Implemented with the
+[`modbus-serial`](https://github.com/yaacov/node-modbus-serial) npm
+package, using its `ServerTCP` class. Listens on the standard Modbus TCP
+port (**502**) and is published outside the Docker container so external
+Modbus clients (attack scripts, in particular) can reach it directly —
+this is a deliberate requirement, not an oversight: the whole point of the
+simulator is to be a legitimately attackable Modbus TCP target.
+
+### 3.4 WebSocket Server (backend)
+
+The browser-facing entry point. Translates frontend actions (button
+presses, etc.) into register writes, and pushes register/simulation state
+changes to connected clients. Listens on port **3000**, alongside the
+backend's HTTP server.
+
+### 3.5 Frontend: World View (React)
+
+Renders the physical process (2D view of the bottle-filling line) purely
+from backend-pushed state. Holds no simulation or control logic.
+
+### 3.6 Frontend: HMI (React)
+
+Monitoring/control panel: sends Run/Stop (and similar) commands to the
+backend, and displays current register/process state. Manual override of
+individual actuators (e.g. forcing the nozzle or conveyor) is out of scope
+for the initial implementation — the automatic, sensor-driven control flow
+is the priority.
+
+## 4. Data Model / Register Map
+
+The original implementation ran five separate Modbus TCP servers (one per
+simulated device: PLC, MOTOR, NOZZLE, LEVEL, CONTACT sensor), each backed
+by a single shared 1024-word block used indiscriminately as Discrete
+Input, Coil, Holding Register, and Input Register — i.e. the DI/CO/HR/IR
+distinction was not actually honored, and everything was read/written as
+Holding Registers regardless of its real semantics.
+
+This implementation uses a **single Modbus register space** (one unit ID)
+with the DI/CO distinction properly honored, since every value in this
+system is boolean:
+
+| Tag | Meaning | Type | Modbus object | Address |
+|---|---|---|---|---|
+| `RUN` | Start/stop command from the HMI | Coil (RW, bool) | Coil | 0 |
+| `MOTOR` | Conveyor motor on/off | Coil (RW, bool) | Coil | 1 |
+| `NOZZLE` | Fill nozzle open/closed | Coil (RW, bool) | Coil | 2 |
+| `LEVEL` | Level sensor (bottle full) | Discrete Input (RO, bool) | Discrete Input | 0 |
+| `CONTACT` | Contact sensor (bottle in position) | Discrete Input (RO, bool) | Discrete Input | 1 |
+
+- Unit ID: fixed at `1` (the protocol requires a unit ID; the value itself
+  is arbitrary for this project).
+- `MOTOR`/`NOZZLE` are written directly by the Soft-PLC module as Coils.
+  (In the original implementation these were mirrored from a separate
+  physics process into a read-only register block — that indirection is
+  unnecessary here since the Soft-PLC module owns the control logic
+  directly.)
+- Addresses above are a working assignment, not protocol-mandated; they
+  may be adjusted during implementation if convenient.
+- See §6.1 for what happens when an external Modbus client writes directly
+  to `MOTOR`/`NOZZLE` (they are computed outputs, but still ordinary
+  writable Coils — this is intentional, not an oversight).
+
+## 5. Communication Protocols
+
+### 5.1 Modbus TCP (external clients / attack scripts)
+
+Standard Modbus TCP (MBAP header + PDU). Primary function codes in use:
+Read/Write Coils (FC 1/5/15), Read Discrete Inputs (FC 2).
+
+### 5.2 WebSocket (browser)
+
+Draft message format (subject to refinement during implementation):
+
+```jsonc
+// server -> client (state update)
+{
+  "type": "state_update",
+  "payload": {
+    "RUN": true, "MOTOR": true, "NOZZLE": false,
+    "LEVEL": false, "CONTACT": true,
+    "bottles": [ /* render-ready objects from the World Simulation */ ]
+  }
+}
+
+// client -> server (operator command)
+{ "type": "command", "tag": "RUN", "value": true }
+```
+
+On connect, the server sends a full state snapshot immediately, then
+pushes incremental updates at the simulation's tick rate (§6.1) — the same
+one full-snapshot-then-incremental pattern applies to a reconnect after a
+dropped connection, so the client never needs special reconnect logic
+beyond opening a new socket.
+
+## 6. Control Logic — State Machine
+
+The original control logic (from the physics process, `world.py`) was:
+
+```python
+# Conveyor motor
+if (tag_run == 1) and ((tag_contact == 0) or (tag_level == 1)):
+    tag_motor = 1
+else:
+    tag_motor = 0
+
+# Fill nozzle
+if (tag_run == 1) and ((tag_contact == 1) and (tag_level == 0)):
+    tag_nozzle = 1
+else:
+    tag_nozzle = 0
+```
+
+with sensor semantics (from the physics collision handlers): `CONTACT`
+becomes 1 when a bottle arrives in position and resets to 0 once it has
+fully departed; `LEVEL` becomes 1 when the bottle is full and resets to 0
+once the (now full) bottle has departed.
+
+This is implemented here as an explicit 3-state machine (kept intentionally
+small, since the target deployment is a resource-constrained device — see
+§8):
+
+| State | Condition | `MOTOR` | `NOZZLE` | Meaning |
+|---|---|---|---|---|
+| `STOPPED` | `RUN = 0` | OFF | OFF | Stopped; overrides all other conditions |
+| `IDLE` | `RUN = 1` and (`CONTACT = 0` or `LEVEL = 1`) | ON | OFF | Waiting for a bottle, or discharging a full one |
+| `FILLING` | `RUN = 1`, `CONTACT = 1`, `LEVEL = 0` | OFF | ON | Bottle in position, not yet full — filling |
+
+Transitions: `STOPPED → IDLE` (RUN=1); `IDLE → STOPPED` (RUN=0);
+`IDLE → FILLING` (CONTACT=1 and LEVEL=0, a bottle arrives while not full);
+`FILLING → STOPPED` (RUN=0); `FILLING → IDLE` (CONTACT=0 or LEVEL=1, the
+bottle departs or becomes full).
+
+An earlier draft used four states, splitting `IDLE` into "waiting for a
+bottle" and "discharging a full bottle" (identical outputs, different
+semantic meaning). These were merged into a single `IDLE` state to keep
+the implementation compact for the target deployment environment.
+
+### 6.1 Scan Cycle & Write Semantics
+
+The Soft-PLC re-evaluates the state machine on a fixed scan cycle, the
+same way a real PLC continuously re-reads inputs and re-asserts outputs,
+rather than only reacting to individual register-write events:
+
+- **Scan rate:** 10 Hz (a 100 ms tick) — close enough to the original's
+  per-frame update loop for the simulated physics to look continuous, and
+  light enough for the target single-board-computer deployment (§8).
+- **Each tick, in order:** (1) read the current `RUN`, `CONTACT`, `LEVEL`
+  values, whatever they hold at that instant (set by the HMI, by the World
+  Simulation's sensors, or by a direct Modbus write since the last tick);
+  (2) evaluate the state machine above against those values; (3) write the
+  resulting `MOTOR`/`NOZZLE` values back to the register store
+  unconditionally, even if unchanged from last tick; (4) advance the World
+  Simulation by one tick using the (possibly just-updated) `MOTOR`/`NOZZLE`
+  values, and push a `state_update` message (§5.2) to connected clients.
+- **Why `MOTOR`/`NOZZLE` stay ordinary writable Coils, even though they're
+  computed outputs:** a real PLC's output coils are directly forceable
+  over the wire too, and that forceability is itself part of the attack
+  surface this project exists to provide (see `CLAUDE.md` constraint 1).
+  So a Modbus client is allowed to write `MOTOR`/`NOZZLE` directly at any
+  time — but because step 3 above re-asserts the state machine's own
+  computed value every tick regardless of any external write, a forced
+  value only holds until the next scan (≤100 ms) unless the underlying
+  `RUN`/`CONTACT`/`LEVEL` state would independently produce that same
+  value anyway. This mirrors how a forced output on a real PLC normally
+  reverts on the next scan, and keeps the attack visibly demonstrable
+  (a script can flip the output and see it happen) without permanently
+  corrupting the simulation's internal state.
+- **`RUN` behaves differently:** it is a genuine operator/attacker input,
+  not a computed output, so nothing re-asserts it on each tick — a Modbus
+  write to `RUN` sticks until the next write (from either the HMI or an
+  external client). This makes `RUN` the more "natural" and lasting attack
+  point (e.g. a stop/DoS attack, or forcing a false start), while
+  `MOTOR`/`NOZZLE` writes are more of a momentary glitch/spoof
+  demonstration, bounded to one scan.
+- **Startup state:** on backend boot, all registers initialize to their
+  `STOPPED`-state values (`RUN=0`, `MOTOR=0`, `NOZZLE=0`, `CONTACT=0`,
+  `LEVEL=0`) before the first scan tick runs.
+
+This was an open question as of the 2026-09-09 design discussion
+(`web-architecture-notes.md`); resolving it here (2026-09-10) closes part
+of the "Attack-surface usability" item under §9.
+
+## 7. Deployment (Docker)
+
+- The backend (Soft-PLC + World Simulation + Modbus TCP server +
+  WebSocket server) runs as a single process in a single Docker container.
+- Published ports: Modbus TCP on **502**, backend HTTP/WebSocket on
+  **3000**.
+- Single-container deployment is the current plan; splitting into multiple
+  containers (e.g. one per simulated device, mirroring the original's
+  five-server topology) is a possible future option but not required.
+- The image should be kept lightweight, since the intended eventual
+  deployment target is a small single-board computer (see §8).
+
+## 8. Technology Stack
+
+| Layer | Technology | Notes |
+|---|---|---|
+| Frontend framework | React | |
+| Backend runtime | Node.js | |
+| Container | Docker | |
+| Browser ↔ backend | WebSocket (port 3000) | |
+| External ↔ backend (attack surface) | Modbus TCP (port 502) | Exposed outside the container |
+| Modbus TCP server library | [`modbus-serial`](https://www.npmjs.com/package/modbus-serial) | `ServerTCP` class; actively maintained (releases into 2026) |
+| 2D physics engine (backend) | Not yet chosen | Candidate: `matter.js`; to be verified during implementation |
+
+**Target deployment environment:** a small single-board computer (e.g.
+Raspberry Pi), as a possible bridge to real GPIO-connected hardware (see
+"Open Questions"). This motivates keeping the implementation compact and
+avoiding heavyweight dependencies where reasonably possible, throughout
+the stack — not just in the control logic.
+
+## 9. Open Questions / Future Work
+
+- **Physics engine.** Whether a JS 2D physics library (e.g. `matter.js`)
+  can adequately reproduce the original's pymunk-based behavior on
+  resource-constrained hardware is unverified; to be checked when
+  implementation starts.
+- **GPIO / real hardware bridge (stretch goal).** The project proposal
+  describes bridging simulated tags to a Raspberry Pi's GPIO pins to
+  drive/read real actuators and sensors mirroring the simulation. How this
+  relates to the Modbus TCP attack surface (e.g. whether attack scripts
+  would run against the GPIO-bridged hardware directly) is not yet fully
+  worked out.
+- **Existing attack scripts.** The original repository's `attacks/`
+  scripts are written in Python 2 syntax and do not run as-is under a
+  current Python 3 interpreter; they will need to be rewritten/ported
+  before being used to validate this system's Modbus TCP interface.
+- **Attack-surface usability.** Since the system is meant to be a target
+  that other people (not necessarily its authors) will write attack code
+  against, register-map documentation, clarity, and possibly
+  multi-instance support are worth deliberate attention when the time
+  comes. §6.1 now settles the write/scan-cycle semantics for `MOTOR`
+  /`NOZZLE`/`RUN`; what's left here is register-map documentation for
+  outside users and the multi-instance question, not the write semantics.
+
+## 10. References
+
+- Original simulator: [drakes00/virtuaplant](https://github.com/drakes00/virtuaplant)
+  (`plants/bottle-filling/`: `world.py`, `modbus.py`, `hmi.py`, `attacks/`)
+- `modbus-serial`: [yaacov/node-modbus-serial](https://github.com/yaacov/node-modbus-serial)
