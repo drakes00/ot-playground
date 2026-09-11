@@ -46,7 +46,7 @@ const WORLD = Object.freeze({
   CONVEYOR_SPEED: 10, // position units moved per tick while MOTOR is true
   FILL_RATE: 20, // fill-level units added per tick while NOZZLE is true
   BOTTLE_CAPACITY: 100, // fill-level at which the LEVEL sensor trips
-  SPAWN_INTERVAL_TICKS: 15, // ticks between new empty bottles spawning at position 0
+  SPAWN_INTERVAL_TICKS: 8, // ticks between new empty bottles spawning at position 0
 });
 
 module.exports = {
