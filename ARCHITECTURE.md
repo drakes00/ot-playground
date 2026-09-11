@@ -185,6 +185,9 @@ is the priority.
 
 ## 4. Data Model / Register Map
 
+For a standalone, attacker-facing version of this section (no design
+history, just the target), see `REGISTER_MAP.md` at the repo root.
+
 The original implementation ran five separate Modbus TCP servers (one per
 simulated device: PLC, MOTOR, NOZZLE, LEVEL, CONTACT sensor), each backed
 by a single shared 1024-word block used indiscriminately as Discrete
@@ -429,13 +432,15 @@ the stack — not just in the control logic.
       directly over Modbus. Good teaching material either way: it shows
       both a working exploit path (`RUN`) and a specific reason a
       superficially similar one doesn't work.
-- **Attack-surface usability.** Since the system is meant to be a target
-  that other people (not necessarily its authors) will write attack code
-  against, register-map documentation, clarity, and possibly
-  multi-instance support are worth deliberate attention when the time
-  comes. §6.1 now settles the write/scan-cycle semantics for `MOTOR`
-  /`NOZZLE`/`RUN`; what's left here is register-map documentation for
-  outside users and the multi-instance question, not the write semantics.
+- **Attack-surface usability — register-map docs resolved (2026-09-11),
+  multi-instance deliberately deferred.** Standalone attacker-facing
+  documentation now exists at `REGISTER_MAP.md` (register map, control
+  logic, and what's known to work/not work — no design history, unlike
+  this file). Multi-instance support (letting several students each get
+  their own isolated simulator instance) was raised and explicitly
+  deferred as speculative — not needed for the current single-instance
+  scope, revisit only if an actual multi-student deployment need comes
+  up.
 - **Resolved (2026-09-11): what happens if an unexpected bug crashes the
   server while a student is using it.** Code review (2026-09-11, see the
   "Existing attack scripts" entry above for the same review pass) found

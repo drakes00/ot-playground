@@ -47,6 +47,8 @@ deliberately a process restart, not an in-process
 there is on the tick handler in `backend/src/server.js`.
 
 **Attack scripts** (against either of the above): see `attacks/README.md`.
+Writing your own instead of using those? See `REGISTER_MAP.md` — the
+register map and control logic on their own, no design history.
 
 ## Layout
 
