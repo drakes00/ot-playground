@@ -33,11 +33,27 @@ function createStaticHandler(publicDir) {
       return;
     }
 
-    const requestedPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    let requestedPath;
+    try {
+      // decodeURIComponent throws URIError on a malformed sequence (e.g.
+      // a bare "%"). This runs synchronously inside the request handler,
+      // so an uncaught throw here takes down the whole process — Modbus
+      // TCP server included, since they share one Node process. A single
+      // malformed GET must not be able to do that.
+      requestedPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     const resolved = path.join(publicDir, requestedPath);
 
-    // Guard against path traversal (`..`) escaping publicDir.
-    if (!resolved.startsWith(publicDir)) {
+    // Guard against path traversal (`..`) escaping publicDir. Checked via
+    // path.relative rather than resolved.startsWith(publicDir): a plain
+    // prefix check would wrongly allow a sibling directory whose name
+    // happens to start with publicDir's own name (e.g. publicDir
+    // "/app/public" would pass for "/app/public-secret").
+    const relative = path.relative(publicDir, resolved);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
       res.writeHead(400).end();
       return;
     }

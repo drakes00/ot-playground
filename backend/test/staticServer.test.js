@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const net = require('node:net');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -46,6 +47,24 @@ function get(url, options = {}) {
   });
 }
 
+// http.request()/the WHATWG URL parser would themselves reject a
+// malformed request-target like "/%" before ever putting it on the
+// wire, which would only prove the *client* validates input — not what
+// we need here. Write the raw request line directly instead, so this
+// exercises exactly what a hostile client sending arbitrary bytes could
+// produce.
+function rawRequest(port, requestLine) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1', () => {
+      socket.write(`${requestLine}\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`);
+    });
+    let data = '';
+    socket.on('data', (chunk) => (data += chunk));
+    socket.on('end', () => resolve(data));
+    socket.on('error', reject);
+  });
+}
+
 test('serves index.html at /', async () => {
   await withServer(async (base) => {
     const res = await get(base + '/');
@@ -76,5 +95,34 @@ test('rejects non-GET/HEAD methods', async () => {
   await withServer(async (base) => {
     const res = await get(base + '/', { method: 'POST' });
     assert.equal(res.statusCode, 405);
+  });
+});
+
+test('a malformed percent-encoded path returns 400 instead of crashing the process', async () => {
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'static-server-test-'));
+  fs.writeFileSync(path.join(publicDir, 'index.html'), 'ok');
+  const server = http.createServer(createStaticHandler(publicDir));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address();
+    // decodeURIComponent('%') throws URIError — this used to be uncaught
+    // and would take the whole process down (Modbus server included,
+    // since they share one process). Confirm it's now handled and the
+    // server is still alive and answering afterward.
+    const response = await rawRequest(port, 'GET /% HTTP/1.1');
+    assert.match(response, /^HTTP\/1\.1 400/);
+
+    const stillAlive = await get(`http://127.0.0.1:${port}/`);
+    assert.equal(stillAlive.statusCode, 200);
+  } finally {
+    server.close();
+    fs.rmSync(publicDir, { recursive: true, force: true });
+  }
+});
+
+test('a percent-encoded traversal path cannot escape publicDir', async () => {
+  await withServer(async (base) => {
+    const res = await get(base + '/..%2f..%2f..%2fetc%2fpasswd');
+    assert.equal(res.statusCode, 400);
   });
 });
