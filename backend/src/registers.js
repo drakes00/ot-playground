@@ -8,7 +8,7 @@
  * Coils (RW, bool): operator/attacker input (RUN) and computed outputs
  * (MOTOR, NOZZLE) that the Soft-PLC re-asserts every scan tick (§6.1).
  * Discrete Inputs (RO, bool): sensor readings (LEVEL, CONTACT), owned by
- * the World Simulation (not yet implemented — see stub note in softPlc.js).
+ * the World Simulation (worldSim.js) and fed into the Soft-PLC every scan.
  */
 
 const UNIT_ID = 1;

@@ -8,12 +8,11 @@ const { SCAN_INTERVAL_MS, COILS, DISCRETE_INPUTS } = require('./registers');
  * See ../../ARCHITECTURE.md §6 (state machine) and §6.1 (scan cycle /
  * write semantics) — this module is a direct implementation of both.
  *
- * NOTE: LEVEL and CONTACT (the sensor Discrete Inputs) are normally owned
- * by the World Simulation module (ARCHITECTURE.md §3.2), which does not
- * exist yet (Week 3). Until then, setDiscreteInput() is the stand-in hook
- * a future World Simulation — or a test harness — uses to drive sensor
- * state. This lets the Modbus TCP server (§3.3) and the state machine be
- * built and verified now, ahead of the physics simulation.
+ * NOTE: LEVEL and CONTACT (the sensor Discrete Inputs) are owned by the
+ * World Simulation module (worldSim.js, ARCHITECTURE.md §3.2), which
+ * feeds them in via setDiscreteInput() every scan (see server.js's
+ * 'tick' handler). setDiscreteInput() is also used directly by
+ * softPlc.test.js to drive sensor state without a WorldSim instance.
  */
 
 // Pure function: given the three inputs, compute the state-machine's
