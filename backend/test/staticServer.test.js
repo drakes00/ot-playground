@@ -126,3 +126,39 @@ test('a percent-encoded traversal path cannot escape publicDir', async () => {
     assert.equal(res.statusCode, 400);
   });
 });
+
+test('a NUL byte in the path falls back to index.html instead of crashing fs.stat', async () => {
+  // decodeURIComponent('%00') succeeds (no URIError), but the embedded
+  // NUL byte used to make fs.stat() throw synchronously and uncaught — a
+  // sibling crash to the malformed-percent-encoding case above, found by
+  // code review after that fix. Since the switch to fs.promises +
+  // async/await (a second round of review found the callback-based
+  // try/catch didn't actually cover fs.readFile's callback body), that
+  // stat failure is just routed through the same "file not found ->
+  // serve index.html" path as any other nonexistent path — no crash, no
+  // special-cased status code.
+  await withServer(async (base) => {
+    const res = await get(base + '/%00');
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body, '<!doctype html><title>t</title>');
+
+    const stillAlive = await get(base + '/');
+    assert.equal(stillAlive.statusCode, 200);
+  });
+});
+
+test('does not reject a legitimate file whose name happens to start with ".."', async () => {
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'static-server-test-'));
+  fs.writeFileSync(path.join(publicDir, '..hidden-looking-asset.js'), 'ok');
+  const server = http.createServer(createStaticHandler(publicDir));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address();
+    const res = await get(`http://127.0.0.1:${port}/..hidden-looking-asset.js`);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body, 'ok');
+  } finally {
+    server.close();
+    fs.rmSync(publicDir, { recursive: true, force: true });
+  }
+});
