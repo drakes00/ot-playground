@@ -1,4 +1,4 @@
-name: Docker build
+name: Docker build & smoke test
 
 on:
   push:
@@ -6,12 +6,14 @@ on:
       - 'Dockerfile'
       - 'backend/**'
       - 'frontend/**'
+      - 'attacks/**'
       - '.github/workflows/docker-build.yml'
   pull_request:
     paths:
       - 'Dockerfile'
       - 'backend/**'
       - 'frontend/**'
+      - 'attacks/**'
       - '.github/workflows/docker-build.yml'
 
 jobs:
@@ -19,4 +21,56 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t virtuaplant-web:ci .
+
+      - name: Build image
+        run: docker build -t virtuaplant-web:ci .
+
+      - name: Run container
+        run: docker run -d --name vw -p 502:502 -p 3000:3000 virtuaplant-web:ci
+
+      - name: Wait for HTTP and check the frontend is served
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/ -o /tmp/index.html && break
+            sleep 1
+          done
+          grep -q "VirtuaPlant Web" /tmp/index.html
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install -r attacks/requirements.txt
+
+      # Exercises the real attack surface end-to-end: an external Modbus
+      # TCP client (attacks/stop_all.py, unmodified) against the running
+      # container's :502, confirming RUN actually gets forced to False —
+      # the same behavior verified by hand on 2026-09-11 (ARCHITECTURE.md
+      # §9), now guarded by CI.
+      - name: Smoke test stop_all.py against the container's Modbus TCP (:502)
+        working-directory: attacks
+        run: |
+          python3 - <<'EOF'
+          from common import connect, RUN, UNIT_ID
+          c = connect()
+          c.write_coil(RUN, True, slave=UNIT_ID)
+          assert c.read_coils(RUN, count=1, slave=UNIT_ID).bits[0] is True
+          c.close()
+          EOF
+          timeout -s SIGINT 3 python3 stop_all.py || true
+          python3 - <<'EOF'
+          from common import connect, RUN, UNIT_ID
+          c = connect()
+          run = c.read_coils(RUN, count=1, slave=UNIT_ID).bits[0]
+          c.close()
+          assert run is False, f"expected RUN=False after stop_all.py flood, got {run}"
+          print("OK: stop_all.py forced RUN to False")
+          EOF
+
+      - name: Container logs (debug)
+        if: always()
+        run: docker logs vw
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f vw

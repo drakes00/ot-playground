@@ -11,8 +11,10 @@ implementation conventions/constraints before making changes.
 
 Backend (Soft-PLC, World Simulation, Modbus TCP + WebSocket server) and
 frontend (World View + HMI) are both implemented and verified end-to-end,
-including as a single Docker image. See `CLAUDE.md`'s status section for
-details.
+including as a single Docker image. Automated tests exist on both sides
+(`backend/test`, `frontend/src/**/*.test.*`), and `attacks/` has working
+Python attack scripts against the Modbus TCP server. See `CLAUDE.md`'s
+status section for details.
 
 ## Getting started
 
@@ -34,6 +36,8 @@ docker run -p 502:502 -p 3000:3000 virtuaplant-web
 
 Then open `http://localhost:3000` — the backend serves the built
 frontend directly, no separate dev server needed.
+
+**Attack scripts** (against either of the above): see `attacks/README.md`.
 
 ## Layout
 
