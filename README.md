@@ -31,11 +31,20 @@ Open the frontend dev server's URL (typically `http://localhost:5173`).
 
 ```
 docker build -t virtuaplant-web .
-docker run -p 502:502 -p 3000:3000 virtuaplant-web
+docker run -d --restart=unless-stopped -p 502:502 -p 3000:3000 virtuaplant-web
 ```
 
 Then open `http://localhost:3000` — the backend serves the built
 frontend directly, no separate dev server needed.
+
+`--restart=unless-stopped`: this is meant to keep running unattended
+while students attack it, so an unexpected crash (a bug, not one of the
+protocol-level attacks the Modbus server is supposed to survive) should
+self-heal in a couple seconds rather than sit down until someone notices
+and restarts it by hand. See ARCHITECTURE.md §9 for why this is
+deliberately a process restart, not an in-process
+`uncaughtException`/`unhandledRejection` safety net — the reasoning
+there is on the tick handler in `backend/src/server.js`.
 
 **Attack scripts** (against either of the above): see `attacks/README.md`.
 

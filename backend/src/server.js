@@ -137,7 +137,13 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg && msg.type === 'command' && msg.tag === 'RUN') {
-      plc.setCoil('RUN', Boolean(msg.value));
+      try {
+        plc.setCoil('RUN', Boolean(msg.value));
+      } catch (err) {
+        // Same reasoning as the tick handler below: don't let one bad
+        // message take the whole process down.
+        console.error('[ws] failed to apply command:', err.message);
+      }
     }
     // MOTOR/NOZZLE are computed outputs, not something the HMI should
     // ever send a 'command' for — only RUN is a legitimate operator
@@ -146,24 +152,40 @@ wss.on('connection', (ws) => {
 });
 
 plc.on('tick', (state) => {
-  // Drive the World Simulation off the Soft-PLC's own scan tick, using
-  // the outputs it just computed this scan (ARCHITECTURE.md §6.1 step 4).
-  // This keeps a single clock for both instead of two independent timers
-  // racing each other — see worldSim.js's class doc for why.
-  world.advance({ MOTOR: state.MOTOR, NOZZLE: state.NOZZLE });
+  // Everything below is wrapped in one try/catch, not left to crash the
+  // process: this handler runs unconditionally every 100ms regardless of
+  // any single request, so an uncaught throw here is more severe than in
+  // the HTTP path (staticServer.js) — it'd take Modbus down too, since
+  // they share one process. A targeted catch here (skip this scan, log
+  // it, let the next tick 100ms later try again from a fresh register
+  // read) was chosen over a blanket process-level
+  // uncaughtException/unhandledRejection handler: the mutations below
+  // are synchronous with no I/O or await in the middle, so there's no
+  // window for genuinely torn state the way there could be with async
+  // work — "skip and retry next tick" is safe here specifically because
+  // of that. See ARCHITECTURE.md §9 for the fuller reasoning.
+  try {
+    // Drive the World Simulation off the Soft-PLC's own scan tick, using
+    // the outputs it just computed this scan (ARCHITECTURE.md §6.1 step 4).
+    // This keeps a single clock for both instead of two independent timers
+    // racing each other — see worldSim.js's class doc for why.
+    world.advance({ MOTOR: state.MOTOR, NOZZLE: state.NOZZLE });
 
-  // Feed back the sensor readings the World Simulation now has, so the
-  // *next* scan's tick() reads them at the top (real PLC scan order:
-  // read inputs -> compute -> write outputs, repeated every scan).
-  const sensors = world.getSensors();
-  plc.setDiscreteInput('CONTACT', sensors.CONTACT);
-  plc.setDiscreteInput('LEVEL', sensors.LEVEL);
+    // Feed back the sensor readings the World Simulation now has, so the
+    // *next* scan's tick() reads them at the top (real PLC scan order:
+    // read inputs -> compute -> write outputs, repeated every scan).
+    const sensors = world.getSensors();
+    plc.setDiscreteInput('CONTACT', sensors.CONTACT);
+    plc.setDiscreteInput('LEVEL', sensors.LEVEL);
 
-  const msg = stateUpdateMessage(state, world.getState().bottles);
-  for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(msg);
+    const msg = stateUpdateMessage(state, world.getState().bottles);
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(msg);
+      }
     }
+  } catch (err) {
+    console.error('[tick] unexpected error, skipping this scan:', err.message);
   }
 });
 

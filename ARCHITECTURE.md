@@ -436,6 +436,37 @@ the stack — not just in the control logic.
   comes. §6.1 now settles the write/scan-cycle semantics for `MOTOR`
   /`NOZZLE`/`RUN`; what's left here is register-map documentation for
   outside users and the multi-instance question, not the write semantics.
+- **Resolved (2026-09-11): what happens if an unexpected bug crashes the
+  server while a student is using it.** Code review (2026-09-11, see the
+  "Existing attack scripts" entry above for the same review pass) found
+  that `backend/src/server.js`'s WebSocket message handler and the
+  Soft-PLC's `tick` handler (the 100ms scan loop) had zero error
+  handling — an uncaught throw in either takes down the whole process,
+  Modbus TCP server included, since they all share one process. Two
+  options were considered:
+  1. A blanket `process.on('uncaughtException'/'unhandledRejection')`
+     handler that logs and keeps the process alive.
+  2. Targeted `try/catch` around the specific risky handlers (skip this
+     one WS message / this one scan tick, log it, let the next one try
+     again), plus process-level recovery (an orchestrator restart) for
+     anything that still slips through.
+  **Went with (2).** Node's own guidance against surviving an
+  `uncaughtException` in place applies here too: after an unexpected
+  throw, in-memory state (the register store, the World Simulation's
+  bottle list) might be partially mutated, and blanket-catching would
+  keep serving from that possibly-torn state indefinitely instead of
+  starting clean. The targeted catches added to `server.js`'s WS handler
+  and `tick` handler are safe specifically because the mutations they
+  guard are synchronous with no `await`/I/O in the middle — there's no
+  window for a genuinely torn state the way there could be with async
+  work, so "skip this one message/scan, log it, keep going" is a
+  reasonable failure mode. For whatever isn't covered by those (a truly
+  unanticipated crash), the fix is a clean process restart rather than
+  limping along — `docker run --restart=unless-stopped` (see root
+  `README.md`), not an in-process safety net — since a few seconds of
+  downtime while Docker restarts the container is a better outcome than
+  either staying down until someone notices, or continuing to run
+  against state nobody can vouch for.
 
 ## 10. References
 
