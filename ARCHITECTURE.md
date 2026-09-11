@@ -432,6 +432,23 @@ the stack — not just in the control logic.
       directly over Modbus. Good teaching material either way: it shows
       both a working exploit path (`RUN`) and a specific reason a
       superficially similar one doesn't work.
+    - `RUN` on/off toggle flood (`disrupt_spawn.py`, added 2026-09-11,
+      no original counterpart) — while manually driving the HMI, Mai
+      noticed rapidly toggling `RUN` visibly disrupted bottle spacing,
+      traced to `worldSim.js`'s bottle-spawn timer (`_tickCount`)
+      advancing every scan regardless of `MOTOR`, decoupled from
+      whether the conveyor is actually moving. **Verified** with the
+      script's `--verify` flag: continuous `RUN=1` gives a rock-steady
+      ~0.80s interval between bottles reaching the station (matches
+      `SPAWN_INTERVAL_TICKS * SCAN_INTERVAL_MS`); toggling `RUN` every
+      0.3s instead gives an irregular 1.3-4.0s interval. Note this is
+      the *opposite* of the initial hypothesis (bottles bunching up
+      closer together) — the conveyor motor simply isn't running for
+      roughly half of every toggle cycle, so arrivals end up slower and
+      irregular, not closer together. Same broader point as the `RUN=1`
+      flood above: unlike the MOTOR/NOZZLE case, abusing a legitimate
+      Coil (`RUN`) has a real, measurable effect on the physical
+      process.
 - **Attack-surface usability — register-map docs resolved (2026-09-11),
   multi-instance deliberately deferred.** Standalone attacker-facing
   documentation now exists at `REGISTER_MAP.md` (register map, control
