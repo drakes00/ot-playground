@@ -92,3 +92,22 @@ test('a write to RUN (a genuine input, not computed) persists across ticks', () 
   plc.tick();
   assert.equal(plc.getState().RUN, true, 'RUN is never overwritten by tick()');
 });
+
+// setCoil/setDiscreteInput are the one place that's supposed to enforce
+// the Coil/Discrete-Input distinction (CLAUDE.md constraint #2) — they
+// used to validate `name` against the flat `this.registers` object
+// (which has both kinds of names), so e.g. setCoil('LEVEL', ...) landed
+// silently instead of throwing. Validated against COILS/DISCRETE_INPUTS
+// specifically now.
+test('setCoil rejects a Discrete Input name instead of silently writing it', () => {
+  const plc = new SoftPlc();
+  assert.throws(() => plc.setCoil('LEVEL', true), /Unknown coil: LEVEL/);
+  assert.throws(() => plc.setCoil('CONTACT', true), /Unknown coil: CONTACT/);
+});
+
+test('setDiscreteInput rejects a Coil name instead of silently writing it', () => {
+  const plc = new SoftPlc();
+  assert.throws(() => plc.setDiscreteInput('RUN', true), /Unknown discrete input: RUN/);
+  assert.throws(() => plc.setDiscreteInput('MOTOR', true), /Unknown discrete input: MOTOR/);
+  assert.throws(() => plc.setDiscreteInput('NOZZLE', true), /Unknown discrete input: NOZZLE/);
+});

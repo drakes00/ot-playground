@@ -56,6 +56,15 @@ class WorldSim {
   // Advance one scan's worth of physics, given the outputs the Soft-PLC
   // just computed this tick (server.js passes plc's fresh MOTOR/NOZZLE
   // straight from its 'tick' event — see class doc above).
+  //
+  // Assumes MOTOR and NOZZLE are never both true in the same call —
+  // true by construction of softPlc.js's computeOutputs() (every state
+  // sets at most one of them), not enforced here. If that ever changes,
+  // this needs re-checking: the move step runs before the fill step, so
+  // a bottle could leave the station's sensor window in the same call
+  // where NOZZLE also fires, and whichever bottle _bottleAtStation()
+  // finds afterward — not necessarily the one that was there when the
+  // scan started — is the one that gets filled.
   advance({ MOTOR, NOZZLE }) {
     if (MOTOR) {
       for (const b of this.bottles) {

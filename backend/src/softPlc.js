@@ -1,7 +1,7 @@
 'use strict';
 
 const EventEmitter = require('events');
-const { SCAN_INTERVAL_MS } = require('./registers');
+const { SCAN_INTERVAL_MS, COILS, DISCRETE_INPUTS } = require('./registers');
 
 /**
  * Soft-PLC: owns the register store and the control-logic state machine.
@@ -58,7 +58,12 @@ class SoftPlc extends EventEmitter {
   // them again with the state machine's computed value (§6.1), so a
   // forced value only survives until the next scan (<= scanIntervalMs).
   setCoil(name, value) {
-    if (!(name in this.registers)) {
+    // Validated against COILS specifically, not just `this.registers`
+    // (which has DI names too) — this is the one place that's supposed
+    // to enforce the Coil/DI distinction (CLAUDE.md constraint #2), so
+    // it must reject e.g. setCoil('LEVEL', ...) instead of silently
+    // writing a sensor register through the wrong method.
+    if (!(name in COILS)) {
       throw new Error(`Unknown coil: ${name}`);
     }
     this.registers[name] = Boolean(value);
@@ -67,7 +72,7 @@ class SoftPlc extends EventEmitter {
   // Discrete inputs: stand-in for the World Simulation's sensors (see
   // module docstring above).
   setDiscreteInput(name, value) {
-    if (!(name in this.registers)) {
+    if (!(name in DISCRETE_INPUTS)) {
       throw new Error(`Unknown discrete input: ${name}`);
     }
     this.registers[name] = Boolean(value);
