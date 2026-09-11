@@ -1,0 +1,60 @@
+.hmi {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  padding: 16px;
+  margin-top: 16px;
+}
+
+.hmi__button {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 28px;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  color: #fff;
+  margin-bottom: 12px;
+}
+.hmi__button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.hmi__button--run {
+  background: #2ecc71;
+}
+.hmi__button--stop {
+  background: #e74c3c;
+}
+
+.hmi__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.hmi__table td {
+  padding: 6px 4px;
+  border-top: 1px solid var(--border);
+}
+.hmi__kind {
+  opacity: 0.6;
+  font-size: 12px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.15);
+  color: var(--text);
+}
+.tag--on {
+  background: rgba(46, 204, 113, 0.18);
+  color: #1e8449;
+}
+.tag--off {
+  background: rgba(231, 76, 60, 0.12);
+  color: #a53125;
+}

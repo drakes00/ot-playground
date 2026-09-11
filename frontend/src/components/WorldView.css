@@ -1,0 +1,61 @@
+.world-view {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  padding: 16px;
+}
+
+.world-view__scene {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.station-marker {
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+}
+
+.conveyor {
+  fill: #b8bcc4;
+  transition: fill 0.2s;
+}
+.conveyor--running {
+  fill: #8fa8ff;
+}
+
+.nozzle {
+  fill: #9aa0ab;
+  transition: fill 0.2s;
+}
+.nozzle--open {
+  fill: #3d7bff;
+}
+.nozzle-stream {
+  stroke: #3d7bff;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.bottle {
+  fill: none;
+  stroke: #6b6f78;
+  stroke-width: 2;
+}
+.bottle-fill {
+  fill: #3dd6c1;
+}
+
+.lamp {
+  fill: #55585f;
+  transition: fill 0.2s;
+}
+.lamp--on {
+  fill: #2ecc71;
+}
+.lamp-label {
+  font-size: 9px;
+  fill: var(--text);
+  opacity: 0.7;
+}
