@@ -7,32 +7,33 @@ internship at LIMOS (UMR CNRS 6158), Université Clermont Auvergne.
 Read `ARCHITECTURE.md` for the full system design and `CLAUDE.md` for
 implementation conventions/constraints before making changes.
 
-## Status (2026-09-10)
+## Status (2026-09-11)
 
-Design phase mostly complete (Week 1–2 of the internship schedule).
-Backend scaffolding started and verified:
+Backend (Soft-PLC, World Simulation, Modbus TCP + WebSocket server) and
+frontend (World View + HMI) are both implemented and verified end-to-end,
+including as a single Docker image. See `CLAUDE.md`'s status section for
+details.
 
-- `backend/src/softPlc.js` — the control-logic state machine and register
-  store (`ARCHITECTURE.md` §6/§6.1). Unit-tested, all 6 cases passing
-  (`npm test` inside `backend/`), no external dependencies needed for
-  this part.
-- `backend/src/server.js` — wires the Soft-PLC to a Modbus TCP server
-  (`modbus-serial`) and a WebSocket server (`ws`). Verified end-to-end
-  with `backend/test/manual-modbus-check.js` (all 7 checks passed,
-  2026-09-10) — including the §6.1 write-semantics behavior (a forced
-  write to `MOTOR`/`NOZZLE` reverts within one scan tick, `RUN` sticks).
-- `frontend/` — not started (Week 4).
-- Not yet done: GitHub repo creation / `git init` (Week 2), World
-  Simulation (Week 3).
+## Getting started
 
-## Getting started (backend)
+**Backend + frontend dev servers (two terminals):**
 
 ```
-cd backend
-npm install
-npm test    # softPlc.js state-machine unit tests
-npm start   # Modbus TCP on :502, WebSocket on :3000
+cd backend && npm install && npm test && npm start   # Modbus TCP on :502, WebSocket+HTTP on :3000
+cd frontend && npm install && npm run dev             # Vite dev server, proxies to the backend WebSocket
 ```
+
+Open the frontend dev server's URL (typically `http://localhost:5173`).
+
+**Single Docker image (backend + built frontend):**
+
+```
+docker build -t virtuaplant-web .
+docker run -p 502:502 -p 3000:3000 virtuaplant-web
+```
+
+Then open `http://localhost:3000` — the backend serves the built
+frontend directly, no separate dev server needed.
 
 ## Layout
 

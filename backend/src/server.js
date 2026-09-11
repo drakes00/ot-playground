@@ -27,11 +27,19 @@
  * assumptions only hold right after a restart).
  */
 
+const http = require('http');
+const path = require('path');
 const ModbusRTU = require('modbus-serial');
 const WebSocket = require('ws');
 const { SoftPlc } = require('./softPlc');
 const { WorldSim } = require('./worldSim');
+const { createStaticHandler } = require('./staticServer');
 const { COILS, DISCRETE_INPUTS, MODBUS_PORT, WEBSOCKET_PORT } = require('./registers');
+
+// Built frontend assets, copied here by the Docker build (ARCHITECTURE.md
+// §7) — absent in local dev, where the frontend runs its own Vite dev
+// server instead and talks to this WebSocket port directly.
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const plc = new SoftPlc();
 const world = new WorldSim();
@@ -94,8 +102,13 @@ modbusServer.on('socketError', (err) => {
   console.error('[modbus] socket error:', err.message);
 });
 
-// --- WebSocket server (ARCHITECTURE.md §3.4, §5.2) -----------------------
-const wss = new WebSocket.Server({ port: WEBSOCKET_PORT });
+// --- HTTP + WebSocket server (ARCHITECTURE.md §3.4, §5.2, §7) ------------
+// One http.Server on WEBSOCKET_PORT serves both: plain GET requests get
+// the built frontend (createStaticHandler), and `ws` intercepts the
+// WebSocket upgrade handshake before it ever reaches that handler — no
+// separate port/process needed for the frontend (CLAUDE.md constraint #4).
+const httpServer = http.createServer(createStaticHandler(PUBLIC_DIR));
+const wss = new WebSocket.Server({ server: httpServer });
 
 function stateUpdateMessage(state, bottles) {
   return JSON.stringify({
@@ -156,5 +169,7 @@ plc.on('tick', (state) => {
 
 plc.start();
 
+httpServer.listen(WEBSOCKET_PORT, '0.0.0.0', () => {
+  console.log(`[http] Frontend + WebSocket server listening on 0.0.0.0:${WEBSOCKET_PORT}`);
+});
 console.log(`[modbus] Modbus TCP server listening on 0.0.0.0:${MODBUS_PORT}`);
-console.log(`[ws] WebSocket server listening on :${WEBSOCKET_PORT}`);

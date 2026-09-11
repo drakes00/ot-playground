@@ -339,10 +339,22 @@ of the "Attack-surface usability" item under §9.
 
 ## 7. Deployment (Docker)
 
+- **Implemented (2026-09-11).** A single multi-stage `Dockerfile` at the
+  repo root (build context = repo root, since it needs both `frontend/`
+  and `backend/`):
+  1. `frontend-build` stage: `npm ci && npm run build` in `frontend/`,
+     producing static assets (`frontend/dist`).
+  2. Runtime stage: the backend (`backend/src`), with those static assets
+     copied in as `backend/public` (`COPY --from=frontend-build`).
 - The backend (Soft-PLC + World Simulation + Modbus TCP server +
-  WebSocket server) runs as a single process in a single Docker container.
-- Published ports: Modbus TCP on **502**, backend HTTP/WebSocket on
-  **3000**.
+  WebSocket server) runs as a single process in a single Docker
+  container, and that same process now also serves the built frontend as
+  static files — `backend/src/staticServer.js` is a small handler (no
+  `express`/`serve-static` dependency, per §8's compactness goal) sharing
+  the same `http.Server`/port that `ws` upgrades WebSocket connections
+  on, so no extra port or process is needed for the frontend.
+- Published ports: Modbus TCP on **502**, backend HTTP (serves the
+  frontend) + WebSocket on **3000**.
 - Single-container deployment is the current plan; splitting into multiple
   containers (e.g. one per simulated device, mirroring the original's
   five-server topology) is a possible future option but not required.
