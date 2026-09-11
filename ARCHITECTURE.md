@@ -449,6 +449,15 @@ the stack — not just in the control logic.
       flood above: unlike the MOTOR/NOZZLE case, abusing a legitimate
       Coil (`RUN`) has a real, measurable effect on the physical
       process.
+    - Read-only reconnaissance (`recon.py`, added 2026-09-11, no
+      original counterpart) — the only one of the five that sends zero
+      writes. Polls all five registers and logs every change with a
+      timestamp, demonstrating that Modbus TCP's lack of authentication
+      makes the entire process observable to anyone who can reach
+      `:502`, with no active attack (and no trace on the plant/operator
+      side) required at all. Complements the four write-based attacks
+      above with the reconnaissance phase that typically precedes them
+      in a real ICS intrusion.
 - **Attack-surface usability — register-map docs resolved (2026-09-11),
   multi-instance deliberately deferred.** Standalone attacker-facing
   documentation now exists at `REGISTER_MAP.md` (register map, control
