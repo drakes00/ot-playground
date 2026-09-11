@@ -26,8 +26,13 @@ export function useSimulationSocket() {
       ws.onopen = () => setConnected(true);
 
       ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'state_update') {
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return; // not valid JSON — ignore, matches the backend's own handling of a bad message
+        }
+        if (msg && msg.type === 'state_update') {
           setState(msg.payload);
         }
       };

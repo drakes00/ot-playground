@@ -51,4 +51,30 @@ describe('WorldView', () => {
     expect(container.querySelector('.nozzle')).toHaveClass('nozzle--open');
     expect(container.querySelector('.nozzle-stream')).toBeInTheDocument();
   });
+
+  it('does not crash when bottles is not an array (malformed state_update)', () => {
+    const state = { RUN: true, MOTOR: true, NOZZLE: false, LEVEL: false, CONTACT: false, bottles: {} };
+    const { container } = render(<WorldView state={state} />);
+    expect(container.querySelectorAll('.bottle')).toHaveLength(0);
+  });
+
+  it('clamps a fillLevel past BOTTLE_CAPACITY instead of overflowing the bottle outline', () => {
+    const state = {
+      RUN: true, MOTOR: false, NOZZLE: true, LEVEL: true, CONTACT: true,
+      bottles: [{ position: 50, fillLevel: 250 }],
+    };
+    const { container } = render(<WorldView state={state} />);
+    const [bottle, fill] = container.querySelectorAll('.bottle, .bottle-fill');
+    expect(Number(fill.getAttribute('height'))).toBeLessThanOrEqual(Number(bottle.getAttribute('height')));
+  });
+
+  it('treats a missing/NaN fillLevel as empty rather than rendering an invalid height', () => {
+    const state = {
+      RUN: true, MOTOR: false, NOZZLE: false, LEVEL: false, CONTACT: false,
+      bottles: [{ position: 50 }],
+    };
+    const { container } = render(<WorldView state={state} />);
+    const fill = container.querySelector('.bottle-fill');
+    expect(Number(fill.getAttribute('height'))).toBe(0);
+  });
 });

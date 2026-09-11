@@ -34,6 +34,12 @@ class MockWebSocket {
     this.onmessage?.({ data: JSON.stringify(payload) });
   }
 
+  // Sends a raw string as-is, bypassing JSON.stringify — for testing
+  // malformed/non-JSON frames.
+  _rawMessage(data) {
+    this.onmessage?.({ data });
+  }
+
   _serverClose() {
     this.readyState = MockWebSocket.CLOSED;
     this.onclose?.();
@@ -82,6 +88,19 @@ describe('useSimulationSocket', () => {
     act(() => ws._open());
     act(() => ws._message({ type: 'something_else', payload: { foo: 'bar' } }));
     expect(result.current.state).toBeNull();
+  });
+
+  it('does not throw on a non-JSON frame, and keeps working afterward', () => {
+    const { result } = renderHook(() => useSimulationSocket());
+    const ws = MockWebSocket.instances[0];
+    act(() => ws._open());
+
+    expect(() => act(() => ws._rawMessage('not json'))).not.toThrow();
+    expect(result.current.state).toBeNull();
+
+    const payload = { RUN: true, MOTOR: false, NOZZLE: false, LEVEL: false, CONTACT: false, bottles: [] };
+    act(() => ws._message({ type: 'state_update', payload }));
+    expect(result.current.state).toEqual(payload);
   });
 
   it('sendCommand serializes a command message once the socket is open', () => {

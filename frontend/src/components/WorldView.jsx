@@ -25,6 +25,11 @@ function toX(position) {
 
 export function WorldView({ state }) {
   const stationX = toX(STATION_POSITION);
+  // Defensive, not just optional-chained: a non-array `bottles` (or a
+  // missing/NaN fillLevel below) would otherwise throw during render and
+  // take down the whole app — there's no error boundary anywhere in this
+  // tree (App.jsx), so one malformed state_update would blank the page.
+  const bottles = Array.isArray(state?.bottles) ? state.bottles : [];
 
   return (
     <div className="world-view">
@@ -65,10 +70,15 @@ export function WorldView({ state }) {
           className={state?.MOTOR ? 'conveyor conveyor--running' : 'conveyor'}
         />
 
-        {state?.bottles?.map((bottle, i) => {
-          const fillRatio = bottle.fillLevel / BOTTLE_CAPACITY;
+        {bottles.map((bottle, i) => {
+          const fillLevel = Number.isFinite(bottle?.fillLevel) ? bottle.fillLevel : 0;
+          // Clamped to [0, 1]: a fillLevel past BOTTLE_CAPACITY (or NaN,
+          // via the guard above) would otherwise draw the fill bar taller
+          // than the bottle itself, or as an invalid SVG height.
+          const fillRatio = Math.min(1, Math.max(0, fillLevel / BOTTLE_CAPACITY));
           const fillHeight = BOTTLE_HEIGHT * fillRatio;
-          const x = toX(bottle.position) - BOTTLE_WIDTH / 2;
+          const position = Number.isFinite(bottle?.position) ? bottle.position : 0;
+          const x = toX(position) - BOTTLE_WIDTH / 2;
           const y = CONVEYOR_Y - BOTTLE_HEIGHT;
           return (
             <g key={i}>
@@ -84,7 +94,7 @@ export function WorldView({ state }) {
                 x={x + 2}
                 y={y + BOTTLE_HEIGHT - fillHeight - 2}
                 width={BOTTLE_WIDTH - 4}
-                height={Math.max(0, fillHeight)}
+                height={fillHeight}
                 className="bottle-fill"
               />
             </g>
