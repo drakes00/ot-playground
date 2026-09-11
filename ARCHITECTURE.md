@@ -387,10 +387,48 @@ the stack — not just in the control logic.
   relates to the Modbus TCP attack surface (e.g. whether attack scripts
   would run against the GPIO-bridged hardware directly) is not yet fully
   worked out.
-- **Existing attack scripts.** The original repository's `attacks/`
-  scripts are written in Python 2 syntax and do not run as-is under a
-  current Python 3 interpreter; they will need to be rewritten/ported
-  before being used to validate this system's Modbus TCP interface.
+- **Existing attack scripts — resolved (2026-09-11), see `attacks/`.**
+  The original `attacks/` scripts (Python 2) don't run as-is, but more
+  importantly, 3 of the 4 (`move_and_fill.py`, `never_stop.py`,
+  `stop_and_fill.py`) depend on writing directly to `LEVEL`/`CONTACT`
+  (sensor spoofing). That only worked because the original `modbus.py`
+  backs Coils/Discrete Inputs/Holding Registers/Input Registers with the
+  *same* shared `ModbusSequentialDataBlock` — so a Holding Register write
+  (the only write function code the scripts actually use) leaks straight
+  through to what a Discrete Input read returns. **This is not a
+  Modbus-protocol vulnerability; it's an implementation bug in the
+  original server.** The Modbus spec has no write function code that
+  targets a Discrete Input at all (05/15 write Coils, 06/16 write Holding
+  Registers only) — a real, standards-compliant Modbus device (the
+  requirement in CLAUDE.md constraint #1) cannot have a writable DI, full
+  stop. Deliberately reintroducing that bug to keep 3 old scripts working
+  would directly contradict constraint #1, not just constraint #2 (DI/CO
+  separation).
+  - **Decision: keep `LEVEL`/`CONTACT` as genuine Discrete Inputs**, and
+    replace the 3 sensor-spoofing scripts with attacks against the
+    surface that's actually real here:
+    - `RUN=0` flood — direct port of `stop_all.py`; a legitimate Coil
+      write, works unchanged. Plant halted (DoS).
+    - `RUN=1` flood — replaces `never_stop.py`'s intent. Not sensor
+      spoofing; just out-racing any legitimate Stop command from the
+      HMI, since whichever write lands most recently before the next
+      scan wins. Denial of operator control, not denial of service.
+    - `MOTOR`/`NOZZLE` force-write flood — replaces
+      `move_and_fill.py`/`stop_and_fill.py`. **Verified (2026-09-11) to
+      have zero effect on the physical simulation**: `worldSim.advance()`
+      only ever runs off the value `softPlc.tick()` just freshly
+      computed (§6.1), never off whatever a Modbus write landed mid-scan
+      — Node's single-threaded event loop makes this deterministic, not
+      a timing race. Confirmed empirically: 2,602 forced `MOTOR=true`
+      writes over 4s while a bottle filled at the station didn't stop it
+      reaching `fillLevel: 100` on schedule. What this attack *does*
+      demonstrate: a real, standards-compliant scan-cycle PLC
+      self-heals a naive Coil-force attack within one scan — a genuine,
+      documented ICS mitigation pattern — while still leaking a
+      transient (≤100ms) false reading to anything polling that Coil
+      directly over Modbus. Good teaching material either way: it shows
+      both a working exploit path (`RUN`) and a specific reason a
+      superficially similar one doesn't work.
 - **Attack-surface usability.** Since the system is meant to be a target
   that other people (not necessarily its authors) will write attack code
   against, register-map documentation, clarity, and possibly
