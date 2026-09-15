@@ -152,7 +152,12 @@ function stateUpdateMessage(state, bottles) {
 
 wss.on('connection', (ws) => {
   // On connect (and equally on reconnect), send a full snapshot immediately.
-  ws.send(stateUpdateMessage(plc.getState(), world.getState().bottles));
+  // plc.getState() only covers the five real registers (by design — see
+  // softPlc.js), so tamperWarning has to be layered on separately here,
+  // same as every 'tick' payload already does via the tick event's state.
+  ws.send(
+    stateUpdateMessage({ ...plc.getState(), tamperWarning: plc.tamperWarning }, world.getState().bottles),
+  );
 
   ws.on('message', (raw) => {
     let msg;
