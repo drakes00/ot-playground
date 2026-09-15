@@ -340,6 +340,125 @@ This was an open question as of the 2026-09-09 design discussion
 (`web-architecture-notes.md`); resolving it here (2026-09-10) closes part
 of the "Attack-surface usability" item under §9.
 
+### 6.2 Tamper Detection (RUN write-rate anomaly, implemented 2026-09-14)
+
+Real Modbus has no authentication, so the Soft-PLC can never tell *who*
+wrote a value or whether it was legitimate — but it can watch *how often*
+a Coil gets written, which is enough to make one attack visible without
+needing any identity at all.
+
+- **What's detected:** a burst of writes to `RUN` within a short window.
+  A human operator clicking Run/Stop on the HMI writes it at most once
+  every few seconds; a flood attack (`attacks/deny_stop.py`, which writes
+  `RUN=1` in a tight loop to override any Stop command within one scan,
+  §9) writes it dozens of times per second. That gap is wide enough to
+  use a simple threshold rather than anything statistical.
+- **Mechanism (`backend/src/softPlc.js`):** `setCoil()` counts `RUN`
+  writes seen since the last tick. Each `tick()` rolls that count into a
+  fixed-length window (`TAMPER_DETECTION.RUN_WRITE_WINDOW_TICKS`, 10
+  ticks = ~1s at the 100ms scan rate, `registers.js`) and sums it; if the
+  sum exceeds `TAMPER_DETECTION.RUN_WRITE_THRESHOLD` (5), `tamperWarning`
+  is set. Both trip and decay happen on the same scan clock as everything
+  else — no wall-clock timestamps, so the behavior is deterministic and
+  testable by calling `tick()` directly (`backend/test/softPlc.test.js`),
+  the same way the rest of this module already is.
+- **Deliberately not part of the register model:** `tamperWarning` is
+  exposed alongside the Soft-PLC's `tick` event and forwarded into the
+  WebSocket `state_update` payload (§5.2), but it is *not* one of
+  `getState()`'s five registers and has no Modbus address — it is derived
+  monitoring state about the channel, not a value in the simulated
+  process itself, so it doesn't belong in the same model as `RUN`/`MOTOR`/
+  `NOZZLE`/`LEVEL`/`CONTACT`.
+- **Frontend:** the HMI (§3.6, `Hmi.jsx`) renders a warning banner
+  ("Unusually frequent RUN writes detected...") whenever `tamperWarning`
+  is true, and hides it again once the flood stops and the window ages
+  out. Verified end-to-end (2026-09-14): running `deny_stop.py` against a
+  live backend flips `tamperWarning` to `true` in the WebSocket payload
+  within ~1 scan window of the flood starting, and the banner appears in
+  a real browser (Playwright) with no console errors; stopping the attack
+  clears both within one window.
+- **Scope:** this is intentionally narrow — a write-rate anomaly signal
+  for one specific attack (§9's "operation hijack" attack), not a general
+  intrusion-detection system. It was implemented in response to a
+  2026-09-14 learning goal (Mai, via a supervisor meeting) to have some
+  visible signal when tampering occurs; see `notes/2026-09-14.md`.
+
+### 6.3 mbaps — MODBUS/TCP Security (opt-in, implemented 2026-09-14)
+
+An **additional, opt-in** Modbus endpoint implementing the real
+[MODBUS/TCP Security spec](https://www.modbus.org/file/secure/modbussecurityprotocol.pdf)
+(MB-TCP-Security-v36): standard Modbus ADU (MBAP + PDU) carried inside a
+mutually-authenticated TLS session, with a client role read from its
+certificate (§8.4) driving per-request authorization.
+
+- **Why this exists despite CLAUDE.md constraint #1** ("don't add
+  authentication... to the Modbus TCP server"): Mai confirmed directly
+  with the supervisor (Maxime Puys) that implementing protections is
+  welcomed, specifically framed as a comparison exercise — build a
+  protected variant, then run the same attack scripts against both it and
+  the original unprotected target to see what actually changes. The
+  plain `:502` server (§3.3) is untouched and stays exactly as
+  attackable as real, unprotected Modbus TCP — this is a second, separate
+  port (`:802`, `secureModbusServer.js`), off by default
+  (`MODBUS_SECURITY_ENABLED=true` to turn it on), reading and writing the
+  *same* Soft-PLC register state as `:502` rather than a second copy.
+- **What it implements, faithfully:** TLS 1.2+, the server presenting its
+  own cert, and — the actual point — **mutual** authentication: the
+  client must also present an X.509v3 certificate signed by the demo CA
+  (`certs/generate-certs.sh`), or the connection never yields a Modbus
+  response. Two roles are provisioned, `Operator` (read + write) and
+  `Viewer` (read only); a write attempt from a `Viewer` gets Modbus
+  exception code 01 (Illegal Function), per §8.4's "NOT_AUTHORIZED" path.
+- **One deliberate simplification:** §8.4 carries the client's Role in a
+  custom x.509v3 certificate extension (OID `1.3.6.1.4.1.50316.802.1`).
+  Node's `tls`/`crypto` modules have no generic "read this arbitrary OID
+  extension" call without a third-party ASN.1 parser, so this demo reads
+  the role from the certificate's standard Organizational Unit (`OU`)
+  field instead (kept dependency-free, CLAUDE.md constraint #4).
+  Everything else — real client certs, real mutual TLS, a real
+  role-driven allow/deny decision — is the genuine mechanism.
+- **Two real bugs found and fixed while building this** (worth recording
+  since both are exactly the "unintended bug vs. intended vulnerability"
+  distinction §9 already draws elsewhere): (1) `tls.TLSSocket`'s
+  `getPeerCertificate().subject` is an object (`{ O, OU, CN }`), not the
+  newline-joined string `crypto.X509Certificate#subject` returns —
+  assuming the wrong shape crashed the whole process on the first
+  connection attempt; fixed and locked down by a test in
+  `secureModbusServer.test.js`. (2) `rejectUnauthorized: true` alone does
+  **not** stop a client that presents no certificate at all from
+  completing the TLS handshake (it only rejects a cert that fails to
+  verify) — `socket.authorized` has to be checked explicitly in the
+  connection handler and the socket destroyed if it's false; verified by
+  `test/manual-modbus-security-check.js` connecting with no client cert
+  at all.
+- **The honest limit of this protection** (`attacks/mbaps_demo.py`
+  demonstrates all three cases against a live server): an uncredentialed
+  attacker and a `Viewer` both fail to write at all. An authenticated
+  `Operator` flooding `RUN` — i.e. `deny_stop.py`'s attack, just run with
+  valid Operator credentials — still gets through every single write,
+  because mutual TLS answers *who* is writing, not *how often*. That gap
+  is exactly what §6.2's `tamperWarning` (a write-rate signal, not an
+  identity check) is for — the two protections are complementary, not
+  redundant, and neither one alone stops both problems.
+- **Verified (2026-09-14):** `secureModbusServer.test.js` (7 cases, pure
+  request/role logic, no real TLS) plus a real end-to-end pass —
+  `manual-modbus-security-check.js` (mutual TLS handshake, both roles, a
+  no-cert rejection) and `attacks/mbaps_demo.py` (the three-way
+  comparison above) both run clean against a live backend started with
+  `MODBUS_SECURITY_ENABLED=true`. 35/35 backend unit tests still pass
+  with the feature default-off, confirming no change to the plain `:502`
+  target's behavior.
+- **`attacks/deny_stop_authenticated.py`** demonstrates the "honest
+  limit" bullet above as a live attack rather than a single write:
+  floods `RUN=1` against `:802` using a valid `Operator` certificate,
+  continuously. Confirmed by hand (Mai, 2026-09-14) against the running
+  HMI: every write is accepted at the Modbus level (mbaps has nothing to
+  say about a legitimately-authenticated client's write rate), and the
+  `tamperWarning` banner fires anyway, because it counts RUN writes on
+  the shared register state regardless of which port or identity they
+  arrived through. This is the concrete proof that the two protections
+  are complementary, not that either one is incomplete on its own.
+
 ## 7. Deployment (Docker)
 
 - **Implemented (2026-09-11).** A single multi-stage `Dockerfile` at the
