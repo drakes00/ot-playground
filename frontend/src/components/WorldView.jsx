@@ -6,7 +6,7 @@ import './WorldView.css';
 // this file — not a shared import — is the intended source of truth for
 // "how many pixels per unit", not for the simulation itself (the backend
 // remains authoritative for all process state, CLAUDE.md constraint #5).
-const CONVEYOR_LENGTH = 100;
+const CONVEYOR_LENGTH = 80;
 const STATION_POSITION = 50;
 const BOTTLE_CAPACITY = 100;
 

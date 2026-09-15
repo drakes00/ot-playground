@@ -82,12 +82,19 @@ class WorldSim {
     // (ARCHITECTURE.md §3.2 — only in-flight bottles are ever tracked).
     this.bottles = this.bottles.filter((b) => b.position <= WORLD.CONVEYOR_LENGTH);
 
-    // Spawn a new empty bottle periodically, only if the spawn point is
-    // clear (avoids stacking two bottles on top of each other).
-    this._tickCount += 1;
-    const spawnPointClear = !this.bottles.some((b) => b.position < WORLD.CONVEYOR_SPEED);
-    if (this._tickCount % WORLD.SPAWN_INTERVAL_TICKS === 0 && spawnPointClear) {
-      this.bottles.push({ position: 0, fillLevel: 0 });
+    // Spawn a new empty bottle periodically, only while the conveyor is
+    // actually running (MOTOR) and only if the spawn point is clear
+    // (avoids stacking two bottles on top of each other). Gating on MOTOR
+    // means a stopped line stops feeding new bottles too, matching a real
+    // conveyor (nothing is moving to place a new bottle) — previously
+    // spawning ran on the tick clock regardless of MOTOR, so a long Stop
+    // could queue up an extra bottle that wouldn't otherwise be there.
+    if (MOTOR) {
+      this._tickCount += 1;
+      const spawnPointClear = !this.bottles.some((b) => b.position < WORLD.CONVEYOR_SPEED);
+      if (this._tickCount % WORLD.SPAWN_INTERVAL_TICKS === 0 && spawnPointClear) {
+        this.bottles.push({ position: 0, fillLevel: 0 });
+      }
     }
   }
 }

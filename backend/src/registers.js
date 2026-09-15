@@ -45,20 +45,21 @@ const TAMPER_DETECTION = Object.freeze({
  * arbitrary simulation units, not pixels or real-world measurements — the
  * frontend (Week 4) decides how to scale these for rendering.
  *
- * STATION_POSITION is kept a whole multiple of CONVEYOR_SPEED on purpose:
- * bottles only ever sit at multiples of CONVEYOR_SPEED (they spawn at 0
- * and move in fixed CONVEYOR_SPEED steps), so this guarantees every
- * bottle's position lands exactly on the station at some tick — it can't
- * jump over the sensor window in one step. Keep that relationship if you
- * tune these numbers.
+ * CONVEYOR_SPEED need not evenly divide STATION_POSITION: worldSim.js's
+ * _bottleAtStation() checks a +/-(CONVEYOR_SPEED/2) window around
+ * STATION_POSITION, exactly one step wide, so one of a bottle's positions
+ * (0, CONVEYOR_SPEED, 2*CONVEYOR_SPEED, ...) is always guaranteed to land
+ * inside it — it can't jump over the sensor window in one step, even off
+ * an exact multiple. Tune CONVEYOR_SPEED freely; STATION_POSITION only
+ * needs to stay comfortably inside [0, CONVEYOR_LENGTH].
  */
 const WORLD = Object.freeze({
-  CONVEYOR_LENGTH: 100, // a bottle is discharged once its position exceeds this
+  CONVEYOR_LENGTH: 80, // a bottle is discharged once its position exceeds this
   STATION_POSITION: 50, // where CONTACT/LEVEL sensors and the nozzle are, along the conveyor
-  CONVEYOR_SPEED: 10, // position units moved per tick while MOTOR is true
-  FILL_RATE: 20, // fill-level units added per tick while NOZZLE is true
+  CONVEYOR_SPEED: 3, // position units moved per tick while MOTOR is true
+  FILL_RATE: 15, // fill-level units added per tick while NOZZLE is true
   BOTTLE_CAPACITY: 100, // fill-level at which the LEVEL sensor trips
-  SPAWN_INTERVAL_TICKS: 8, // ticks between new empty bottles spawning at position 0
+  SPAWN_INTERVAL_TICKS: 5, // ticks between new empty bottles spawning at position 0
 });
 
 module.exports = {

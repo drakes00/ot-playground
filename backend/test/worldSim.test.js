@@ -11,17 +11,24 @@ test('starts empty, with no bottle at the station', () => {
   assert.deepEqual(world.getState().bottles, []);
 });
 
-test('spawns a bottle at position 0 on the configured interval', () => {
+test('spawns a bottle at position 0 on the configured interval, while running', () => {
   const world = new WorldSim();
-  // MOTOR off the whole time: nothing should move, only spawning happens.
   for (let i = 0; i < WORLD.SPAWN_INTERVAL_TICKS - 1; i++) {
-    world.advance({ MOTOR: false, NOZZLE: false });
+    world.advance({ MOTOR: true, NOZZLE: false });
   }
   assert.equal(world.getState().bottles.length, 0, 'no bottle yet, one tick early');
 
-  world.advance({ MOTOR: false, NOZZLE: false });
+  world.advance({ MOTOR: true, NOZZLE: false });
   assert.equal(world.getState().bottles.length, 1, 'bottle spawns on the Nth tick');
   assert.deepEqual(world.getState().bottles[0], { position: 0, fillLevel: 0 });
+});
+
+test('does not spawn new bottles while MOTOR is off (a stopped line stops feeding bottles too)', () => {
+  const world = new WorldSim();
+  for (let i = 0; i < WORLD.SPAWN_INTERVAL_TICKS * 3; i++) {
+    world.advance({ MOTOR: false, NOZZLE: false });
+  }
+  assert.equal(world.getState().bottles.length, 0, 'no bottle spawns no matter how many ticks pass while stopped');
 });
 
 test('a bottle travels to the station and trips CONTACT, but not LEVEL (empty)', () => {
