@@ -47,4 +47,14 @@ describe('Hmi', () => {
     render(<Hmi state={null} connected={false} sendCommand={() => {}} />);
     expect(screen.getAllByText('—')).toHaveLength(5);
   });
+
+  it('shows no tamper warning when tamperWarning is falsy or absent', () => {
+    render(<Hmi state={allOff} connected sendCommand={() => {}} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a tamper warning banner when the backend flags tamperWarning', () => {
+    render(<Hmi state={{ ...allOff, tamperWarning: true }} connected sendCommand={() => {}} />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
 });

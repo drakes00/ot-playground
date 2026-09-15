@@ -1,7 +1,7 @@
 'use strict';
 
 const EventEmitter = require('events');
-const { SCAN_INTERVAL_MS, COILS, DISCRETE_INPUTS } = require('./registers');
+const { SCAN_INTERVAL_MS, COILS, DISCRETE_INPUTS, TAMPER_DETECTION } = require('./registers');
 
 /**
  * Soft-PLC: owns the register store and the control-logic state machine.
@@ -44,6 +44,16 @@ class SoftPlc extends EventEmitter {
       CONTACT: false,
     };
     this._timer = null;
+
+    // Tamper detection (ARCHITECTURE.md §6.2): a per-tick count of RUN
+    // writes, kept as a rolling window of the last RUN_WRITE_WINDOW_TICKS
+    // ticks so the warning both trips and decays on the same scan clock
+    // as everything else, with no wall-clock timestamps to fake out in
+    // tests. Not part of `registers`/getState() — those model the actual
+    // Modbus register values, not derived monitoring state.
+    this._runWriteCountThisTick = 0;
+    this._runWriteHistory = [];
+    this.tamperWarning = false;
   }
 
   getState() {
@@ -64,6 +74,9 @@ class SoftPlc extends EventEmitter {
     // writing a sensor register through the wrong method.
     if (!(name in COILS)) {
       throw new Error(`Unknown coil: ${name}`);
+    }
+    if (name === 'RUN') {
+      this._runWriteCountThisTick += 1;
     }
     this.registers[name] = Boolean(value);
   }
@@ -86,7 +99,20 @@ class SoftPlc extends EventEmitter {
     const { MOTOR, NOZZLE, state } = computeOutputs({ RUN, CONTACT, LEVEL });
     this.registers.MOTOR = MOTOR;
     this.registers.NOZZLE = NOZZLE;
-    this.emit('tick', { ...this.registers, plcState: state });
+
+    // Roll this tick's RUN-write count into the window, then re-derive the
+    // warning from the window's sum — so it both trips *and* clears within
+    // RUN_WRITE_WINDOW_TICKS of the flood actually stopping, the same way
+    // the rest of the scan-based state has no memory beyond its inputs.
+    this._runWriteHistory.push(this._runWriteCountThisTick);
+    this._runWriteCountThisTick = 0;
+    while (this._runWriteHistory.length > TAMPER_DETECTION.RUN_WRITE_WINDOW_TICKS) {
+      this._runWriteHistory.shift();
+    }
+    const runWritesInWindow = this._runWriteHistory.reduce((a, b) => a + b, 0);
+    this.tamperWarning = runWritesInWindow > TAMPER_DETECTION.RUN_WRITE_THRESHOLD;
+
+    this.emit('tick', { ...this.registers, plcState: state, tamperWarning: this.tamperWarning });
     return state;
   }
 

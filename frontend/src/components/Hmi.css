@@ -6,6 +6,17 @@
   margin-top: 16px;
 }
 
+.hmi__warning {
+  background: rgba(231, 76, 60, 0.12);
+  color: #a53125;
+  border: 1px solid rgba(231, 76, 60, 0.4);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .hmi__button {
   font: inherit;
   font-weight: 600;

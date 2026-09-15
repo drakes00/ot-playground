@@ -111,3 +111,40 @@ test('setDiscreteInput rejects a Coil name instead of silently writing it', () =
   assert.throws(() => plc.setDiscreteInput('MOTOR', true), /Unknown discrete input: MOTOR/);
   assert.throws(() => plc.setDiscreteInput('NOZZLE', true), /Unknown discrete input: NOZZLE/);
 });
+
+// ARCHITECTURE.md §6.2: a burst of RUN writes within one scan-history
+// window should trip tamperWarning (deny_stop.py's flood, tens of writes
+// between ticks); a single legitimate operator click per tick should not.
+test('tamperWarning trips on a burst of RUN writes within one tick, not on normal single writes', () => {
+  const plc = new SoftPlc();
+  assert.equal(plc.tamperWarning, false, 'starts clear');
+
+  plc.setCoil('RUN', true);
+  plc.tick();
+  assert.equal(plc.tamperWarning, false, 'a single write per tick looks like a human operator');
+
+  for (let i = 0; i < 20; i += 1) {
+    plc.setCoil('RUN', i % 2 === 0);
+  }
+  plc.tick();
+  assert.equal(plc.tamperWarning, true, '20 writes in one tick looks automated');
+});
+
+test('tamperWarning clears again once the RUN-write burst falls out of the window', () => {
+  const plc = new SoftPlc();
+  for (let i = 0; i < 20; i += 1) {
+    plc.setCoil('RUN', i % 2 === 0);
+  }
+  plc.tick();
+  assert.equal(plc.tamperWarning, true);
+
+  for (let i = 0; i < 10; i += 1) {
+    plc.tick(); // no further RUN writes — the burst tick ages out of the window
+  }
+  assert.equal(plc.tamperWarning, false, 'warning decays once the flood stops');
+});
+
+test("tamperWarning is not part of getState()'s register snapshot", () => {
+  const plc = new SoftPlc();
+  assert.deepEqual(Object.keys(plc.getState()).sort(), ['CONTACT', 'LEVEL', 'MOTOR', 'NOZZLE', 'RUN']);
+});

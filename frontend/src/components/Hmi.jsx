@@ -15,9 +15,17 @@ const TAGS = [
 
 export function Hmi({ state, connected, sendCommand }) {
   const running = Boolean(state?.RUN);
+  const tamperWarning = Boolean(state?.tamperWarning);
 
   return (
     <div className="hmi">
+      {tamperWarning && (
+        <div className="hmi__warning" role="alert">
+          ⚠ Unusually frequent RUN writes detected — a Stop command may be
+          getting overridden by another client.
+        </div>
+      )}
+
       <button
         type="button"
         className={running ? 'hmi__button hmi__button--stop' : 'hmi__button hmi__button--run'}

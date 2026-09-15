@@ -29,6 +29,18 @@ const WEBSOCKET_PORT = 3000;
 const SCAN_INTERVAL_MS = 100; // 10 Hz, per ARCHITECTURE.md §6.1
 
 /**
+ * Tamper detection (ARCHITECTURE.md §6.2). RUN is the one Coil a legitimate
+ * operator writes by hand (one click = one write), so a burst of writes to
+ * it within a short window is a signal of automated flooding (e.g.
+ * attacks/deny_stop.py), not normal HMI use — regardless of who sent
+ * it, since Modbus itself carries no identity to check.
+ */
+const TAMPER_DETECTION = Object.freeze({
+  RUN_WRITE_WINDOW_TICKS: 10, // ~1s of scan history at SCAN_INTERVAL_MS
+  RUN_WRITE_THRESHOLD: 5, // more RUN writes than this within the window trips the warning
+});
+
+/**
  * World Simulation constants (ARCHITECTURE.md §3.2). All distances are
  * arbitrary simulation units, not pixels or real-world measurements — the
  * frontend (Week 4) decides how to scale these for rendering.
@@ -57,4 +69,5 @@ module.exports = {
   WEBSOCKET_PORT,
   SCAN_INTERVAL_MS,
   WORLD,
+  TAMPER_DETECTION,
 };

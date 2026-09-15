@@ -119,6 +119,7 @@ function stateUpdateMessage(state, bottles) {
       NOZZLE: state.NOZZLE,
       LEVEL: state.LEVEL,
       CONTACT: state.CONTACT,
+      tamperWarning: state.tamperWarning, // ARCHITECTURE.md §6.2 — RUN write-flood detector
       bottles, // [{ position, fillLevel }, ...] — ARCHITECTURE.md §3.2
     },
   });
