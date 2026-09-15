@@ -25,6 +25,7 @@ const DISCRETE_INPUTS = Object.freeze({
 });
 
 const MODBUS_PORT = 502;
+const MODBUS_SECURITY_PORT = 802; // mbaps (MODBUS/TCP Security) IANA-assigned port, secureModbusServer.js
 const WEBSOCKET_PORT = 3000;
 const SCAN_INTERVAL_MS = 100; // 10 Hz, per ARCHITECTURE.md §6.1
 
@@ -67,6 +68,7 @@ module.exports = {
   COILS,
   DISCRETE_INPUTS,
   MODBUS_PORT,
+  MODBUS_SECURITY_PORT,
   WEBSOCKET_PORT,
   SCAN_INTERVAL_MS,
   WORLD,

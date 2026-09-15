@@ -27,6 +27,7 @@
  * assumptions only hold right after a restart).
  */
 
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const ModbusRTU = require('modbus-serial');
@@ -34,7 +35,8 @@ const WebSocket = require('ws');
 const { SoftPlc } = require('./softPlc');
 const { WorldSim } = require('./worldSim');
 const { createStaticHandler } = require('./staticServer');
-const { COILS, DISCRETE_INPUTS, MODBUS_PORT, WEBSOCKET_PORT } = require('./registers');
+const { createSecureModbusServer } = require('./secureModbusServer');
+const { COILS, DISCRETE_INPUTS, MODBUS_PORT, MODBUS_SECURITY_PORT, WEBSOCKET_PORT } = require('./registers');
 
 // Built frontend assets, copied here by the Docker build (ARCHITECTURE.md
 // §7) — absent in local dev, where the frontend runs its own Vite dev
@@ -101,6 +103,29 @@ modbusServer.on('socketError', (err) => {
   // don't crash.
   console.error('[modbus] socket error:', err.message);
 });
+
+// --- mbaps: MODBUS/TCP Security (secureModbusServer.js) -----------------
+// Opt-in, additional endpoint — the plain Modbus server above stays
+// exactly as unprotected as real Modbus TCP is (CLAUDE.md constraint #1).
+// Off by default; enable with MODBUS_SECURITY_ENABLED=true once
+// certs/generate-certs.sh has been run (see certs/README.md).
+if (process.env.MODBUS_SECURITY_ENABLED === 'true') {
+  const certsDir = path.join(__dirname, '..', 'certs');
+  try {
+    const tlsOptions = {
+      key: fs.readFileSync(path.join(certsDir, 'server.key')),
+      cert: fs.readFileSync(path.join(certsDir, 'server.crt')),
+      ca: fs.readFileSync(path.join(certsDir, 'ca.crt')),
+    };
+    createSecureModbusServer(vector, { port: MODBUS_SECURITY_PORT, tlsOptions });
+    console.log(`[mbaps] MODBUS/TCP Security server listening on 0.0.0.0:${MODBUS_SECURITY_PORT}`);
+  } catch (err) {
+    console.error(
+      `[mbaps] MODBUS_SECURITY_ENABLED=true but certs are missing/unreadable (${err.message}). ` +
+        'Run certs/generate-certs.sh first.',
+    );
+  }
+}
 
 // --- HTTP + WebSocket server (ARCHITECTURE.md §3.4, §5.2, §7) ------------
 // One http.Server on WEBSOCKET_PORT serves both: plain GET requests get

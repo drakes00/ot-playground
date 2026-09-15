@@ -6,7 +6,7 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/softPlc.test.js test/worldSim.test.js test/staticServer.test.js"
+    "test": "node --test test/softPlc.test.js test/worldSim.test.js test/staticServer.test.js test/secureModbusServer.test.js"
   },
   "dependencies": {
     "modbus-serial": "^8.0.25",
