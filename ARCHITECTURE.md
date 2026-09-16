@@ -1,10 +1,5 @@
 # VirtuaPlant Web — Architecture
 
-**Status:** Draft v1.2 (2026-09-10). Backend/protocol design is settled,
-including the physics/World Simulation approach (§3.2); World Simulation
-is implemented and verified end-to-end on the backend (Week 3). Frontend
-implementation hasn't started yet (Week 4) — see "Open Questions" below.
-
 ## 1. Overview
 
 VirtuaPlant Web is a browser-based reimplementation of
@@ -87,33 +82,31 @@ viewers in sync, matches how a real PLC/HMI relationship works (the PLC
 owns the process state, the HMI only observes it), and keeps state
 consistent when attack scripts manipulate the plant externally.
 
-**Decided (2026-09-10): hand-rolled 1D motion, no physics engine
-dependency.** `matter.js` (and similar rigid-body 2D physics engines) was
-the earlier candidate, but the actual physical process here doesn't need
-one: bottles move in a straight line along the conveyor with no rotation,
-no gravity, and no multi-body collision resolution — a general-purpose
-physics engine would add dependency weight and simulation-loop complexity
-for something that reduces to `position += speed` per scan tick plus a
-threshold check. This is exactly the case CLAUDE.md's constraint #4
-(compact, SBC-friendly) anticipated. Implemented in
+**Hand-rolled 1D motion, no physics engine dependency.** A general-purpose
+2D physics engine such as `matter.js` was considered, but the actual
+physical process here doesn't need one: bottles move in a straight line
+along the conveyor with no rotation, no gravity, and no multi-body
+collision resolution — it reduces to `position += speed` per scan tick
+plus a threshold check. This is exactly the case CLAUDE.md's constraint #4
+(compact, SBC-friendly) anticipates. Implemented in
 `backend/src/worldSim.js`, driven synchronously off the Soft-PLC's own
 scan tick (see §3.2.1) rather than an independent timer.
 
 The original implementation had no lifecycle management for generated
 objects (bottles/liquid drops accumulated indefinitely once spawned, with
-no cap and very slow off-screen cleanup). **Concrete approach for the
-reimplementation:** keep only currently in-flight bottles in the
-simulation's state — a bottle is added when it spawns at the start of the
-conveyor and removed as soon as it exits the visible/simulated area (after
-discharge), rather than accumulating every bottle ever spawned. Since the
-conveyor can only physically hold a handful of bottles at once, this keeps
-live object count naturally small (roughly the same order as the number of
-bottles that fit on the conveyor at a time) without needing a separate
-artificial cap or scheduled cleanup pass. Liquid-drop objects (if modeled
-as discrete particles rather than a fill-level number) should follow the
-same rule — removed once absorbed/off-screen, not accumulated.
+no cap and very slow off-screen cleanup). This implementation keeps only
+currently in-flight bottles in the simulation's state — a bottle is added
+when it spawns at the start of the conveyor and removed as soon as it
+exits the visible/simulated area (after discharge), rather than
+accumulating every bottle ever spawned. Since the conveyor can only
+physically hold a handful of bottles at once, this keeps live object count
+naturally small (roughly the same order as the number of bottles that fit
+on the conveyor at a time) without needing a separate artificial cap or
+scheduled cleanup pass. Liquid-drop objects (if modeled as discrete
+particles rather than a fill-level number) follow the same rule — removed
+once absorbed/off-screen, not accumulated.
 
-### 3.2.1 World Simulation model (Week 3, implemented)
+### 3.2.1 World Simulation Model
 
 - **Model:** each bottle is `{ position, fillLevel }` along a single
   linear conveyor axis, `0` (spawn) to `CONVEYOR_LENGTH` (discharge). All
@@ -130,9 +123,10 @@ same rule — removed once absorbed/off-screen, not accumulated.
   `CONVEYOR_SPEED`; while `NOZZLE` is true, the bottle at the station gets
   `+= FILL_RATE` to its `fillLevel` (clamped at `BOTTLE_CAPACITY`).
 - **Spawn/discharge:** a new empty bottle spawns at position `0` every
-  `SPAWN_INTERVAL_TICKS`, provided the spawn point is clear; a bottle is
-  removed once its position exceeds `CONVEYOR_LENGTH` (§3.2's "only
-  in-flight bottles" rule). All constants live in `backend/src/registers.js`.
+  `SPAWN_INTERVAL_TICKS`, provided the spawn point is clear and `MOTOR`
+  is on; a bottle is removed once its position exceeds `CONVEYOR_LENGTH`
+  (§3.2's "only in-flight bottles" rule). All constants live in
+  `backend/src/registers.js`.
 - **Coupling order with the Soft-PLC, once per scan (`server.js`):**
   1. `world.getSensors()` — read the physical state as it stood at the
      *start* of this scan.
@@ -148,10 +142,6 @@ same rule — removed once absorbed/off-screen, not accumulated.
   intentionally uses a single clock (the Soft-PLC's own `tick` event)
   rather than two independent `setInterval`s, so the two can't drift out
   of step with each other.
-- **Not yet done:** liquid-drop rendering detail (if modeled at all — a
-  single `fillLevel` number may be enough for the World View), and
-  tuning the simulation-unit constants for how the frontend will actually
-  render/scale the scene (Week 4).
 
 ### 3.3 Modbus TCP Server (backend)
 
@@ -229,7 +219,7 @@ Read/Write Coils (FC 1/5/15), Read Discrete Inputs (FC 2).
 
 ### 5.2 WebSocket (browser)
 
-Draft message format (subject to refinement during implementation):
+Message format:
 
 ```jsonc
 // server -> client (state update)
@@ -336,11 +326,7 @@ rather than only reacting to individual register-write events:
   `STOPPED`-state values (`RUN=0`, `MOTOR=0`, `NOZZLE=0`, `CONTACT=0`,
   `LEVEL=0`) before the first scan tick runs.
 
-This was an open question as of the 2026-09-09 design discussion
-(`web-architecture-notes.md`); resolving it here (2026-09-10) closes part
-of the "Attack-surface usability" item under §9.
-
-### 6.2 Tamper Detection (RUN write-rate anomaly, implemented 2026-09-14)
+### 6.2 Tamper Detection (RUN write-rate anomaly)
 
 Real Modbus has no authentication, so the Soft-PLC can never tell *who*
 wrote a value or whether it was legitimate — but it can watch *how often*
@@ -351,7 +337,7 @@ needing any identity at all.
   A human operator clicking Run/Stop on the HMI writes it at most once
   every few seconds; a flood attack (`attacks/deny_stop.py`, which writes
   `RUN=1` in a tight loop to override any Stop command within one scan,
-  §9) writes it dozens of times per second. That gap is wide enough to
+  §9.1) writes it dozens of times per second. That gap is wide enough to
   use a simple threshold rather than anything statistical.
 - **Mechanism (`backend/src/softPlc.js`):** `setCoil()` counts `RUN`
   writes seen since the last tick. Each `tick()` rolls that count into a
@@ -372,18 +358,12 @@ needing any identity at all.
 - **Frontend:** the HMI (§3.6, `Hmi.jsx`) renders a warning banner
   ("Unusually frequent RUN writes detected...") whenever `tamperWarning`
   is true, and hides it again once the flood stops and the window ages
-  out. Verified end-to-end (2026-09-14): running `deny_stop.py` against a
-  live backend flips `tamperWarning` to `true` in the WebSocket payload
-  within ~1 scan window of the flood starting, and the banner appears in
-  a real browser (Playwright) with no console errors; stopping the attack
-  clears both within one window.
+  out.
 - **Scope:** this is intentionally narrow — a write-rate anomaly signal
-  for one specific attack (§9's "operation hijack" attack), not a general
-  intrusion-detection system. It was implemented in response to a
-  2026-09-14 learning goal (Mai, via a supervisor meeting) to have some
-  visible signal when tampering occurs; see `notes/2026-09-14.md`.
+  for one specific attack (the `RUN=1` flood described in §9.1), not a
+  general intrusion-detection system.
 
-### 6.3 mbaps — MODBUS/TCP Security (opt-in, implemented 2026-09-14)
+### 6.3 mbaps — MODBUS/TCP Security (opt-in)
 
 An **additional, opt-in** Modbus endpoint implementing the real
 [MODBUS/TCP Security spec](https://www.modbus.org/file/secure/modbussecurityprotocol.pdf)
@@ -392,16 +372,15 @@ mutually-authenticated TLS session, with a client role read from its
 certificate (§8.4) driving per-request authorization.
 
 - **Why this exists despite CLAUDE.md constraint #1** ("don't add
-  authentication... to the Modbus TCP server"): Mai confirmed directly
-  with the supervisor (Maxime Puys) that implementing protections is
-  welcomed, specifically framed as a comparison exercise — build a
-  protected variant, then run the same attack scripts against both it and
-  the original unprotected target to see what actually changes. The
-  plain `:502` server (§3.3) is untouched and stays exactly as
-  attackable as real, unprotected Modbus TCP — this is a second, separate
-  port (`:802`, `secureModbusServer.js`), off by default
-  (`MODBUS_SECURITY_ENABLED=true` to turn it on), reading and writing the
-  *same* Soft-PLC register state as `:502` rather than a second copy.
+  authentication... to the Modbus TCP server"): this is framed as a
+  comparison exercise — a protected variant exists alongside the original
+  unprotected target so the same attack scripts can be run against both
+  to see what actually changes. The plain `:502` server (§3.3) is
+  untouched and stays exactly as attackable as real, unprotected Modbus
+  TCP; this is a second, separate port (`:802`, `secureModbusServer.js`),
+  off by default (`MODBUS_SECURITY_ENABLED=true` to turn it on), reading
+  and writing the *same* Soft-PLC register state as `:502` rather than a
+  second copy.
 - **What it implements, faithfully:** TLS 1.2+, the server presenting its
   own cert, and — the actual point — **mutual** authentication: the
   client must also present an X.509v3 certificate signed by the demo CA
@@ -417,20 +396,16 @@ certificate (§8.4) driving per-request authorization.
   field instead (kept dependency-free, CLAUDE.md constraint #4).
   Everything else — real client certs, real mutual TLS, a real
   role-driven allow/deny decision — is the genuine mechanism.
-- **Two real bugs found and fixed while building this** (worth recording
-  since both are exactly the "unintended bug vs. intended vulnerability"
-  distinction §9 already draws elsewhere): (1) `tls.TLSSocket`'s
-  `getPeerCertificate().subject` is an object (`{ O, OU, CN }`), not the
-  newline-joined string `crypto.X509Certificate#subject` returns —
-  assuming the wrong shape crashed the whole process on the first
-  connection attempt; fixed and locked down by a test in
-  `secureModbusServer.test.js`. (2) `rejectUnauthorized: true` alone does
-  **not** stop a client that presents no certificate at all from
+- **Two Node.js TLS API gotchas this implementation works around:**
+  (1) `tls.TLSSocket`'s `getPeerCertificate().subject` is an object
+  (`{ O, OU, CN }`), not the newline-joined string
+  `crypto.X509Certificate#subject` returns — code assuming the wrong
+  shape crashes on the first connection attempt (guarded by a test in
+  `secureModbusServer.test.js`). (2) `rejectUnauthorized: true` alone
+  does **not** stop a client that presents no certificate at all from
   completing the TLS handshake (it only rejects a cert that fails to
   verify) — `socket.authorized` has to be checked explicitly in the
-  connection handler and the socket destroyed if it's false; verified by
-  `test/manual-modbus-security-check.js` connecting with no client cert
-  at all.
+  connection handler, with the socket destroyed if it's false.
 - **The honest limit of this protection** (`attacks/mbaps_demo.py`
   demonstrates all three cases against a live server): an uncredentialed
   attacker and a `Viewer` both fail to write at all. An authenticated
@@ -440,41 +415,35 @@ certificate (§8.4) driving per-request authorization.
   is exactly what §6.2's `tamperWarning` (a write-rate signal, not an
   identity check) is for — the two protections are complementary, not
   redundant, and neither one alone stops both problems.
-- **Verified (2026-09-14):** `secureModbusServer.test.js` (7 cases, pure
-  request/role logic, no real TLS) plus a real end-to-end pass —
-  `manual-modbus-security-check.js` (mutual TLS handshake, both roles, a
-  no-cert rejection) and `attacks/mbaps_demo.py` (the three-way
-  comparison above) both run clean against a live backend started with
-  `MODBUS_SECURITY_ENABLED=true`. 35/35 backend unit tests still pass
-  with the feature default-off, confirming no change to the plain `:502`
-  target's behavior.
 - **`attacks/deny_stop_authenticated.py`** demonstrates the "honest
-  limit" bullet above as a live attack rather than a single write:
-  floods `RUN=1` against `:802` using a valid `Operator` certificate,
-  continuously. Confirmed by hand (Mai, 2026-09-14) against the running
-  HMI: every write is accepted at the Modbus level (mbaps has nothing to
-  say about a legitimately-authenticated client's write rate), and the
-  `tamperWarning` banner fires anyway, because it counts RUN writes on
-  the shared register state regardless of which port or identity they
-  arrived through. This is the concrete proof that the two protections
-  are complementary, not that either one is incomplete on its own.
+  limit" bullet above as a live attack rather than a single write: floods
+  `RUN=1` against `:802` using a valid `Operator` certificate,
+  continuously. Every write is accepted at the Modbus level (mbaps has
+  nothing to say about a legitimately-authenticated client's write rate),
+  and the `tamperWarning` banner fires anyway, because it counts RUN
+  writes on the shared register state regardless of which port or
+  identity they arrived through — concrete proof that the two
+  protections are complementary, not that either one is incomplete on
+  its own.
 
 ## 7. Deployment (Docker)
 
-- **Implemented (2026-09-11).** A single multi-stage `Dockerfile` at the
-  repo root (build context = repo root, since it needs both `frontend/`
-  and `backend/`):
-  1. `frontend-build` stage: `npm ci && npm run build` in `frontend/`,
-     producing static assets (`frontend/dist`).
-  2. Runtime stage: the backend (`backend/src`), with those static assets
-     copied in as `backend/public` (`COPY --from=frontend-build`).
-- The backend (Soft-PLC + World Simulation + Modbus TCP server +
-  WebSocket server) runs as a single process in a single Docker
-  container, and that same process now also serves the built frontend as
-  static files — `backend/src/staticServer.js` is a small handler (no
-  `express`/`serve-static` dependency, per §8's compactness goal) sharing
-  the same `http.Server`/port that `ws` upgrades WebSocket connections
-  on, so no extra port or process is needed for the frontend.
+A single multi-stage `Dockerfile` at the repo root (build context = repo
+root, since it needs both `frontend/` and `backend/`):
+
+1. `frontend-build` stage: `npm ci && npm run build` in `frontend/`,
+   producing static assets (`frontend/dist`).
+2. Runtime stage: the backend (`backend/src`), with those static assets
+   copied in as `backend/public` (`COPY --from=frontend-build`).
+
+The backend (Soft-PLC + World Simulation + Modbus TCP server +
+WebSocket server) runs as a single process in a single Docker
+container, and that same process also serves the built frontend as
+static files — `backend/src/staticServer.js` is a small handler (no
+`express`/`serve-static` dependency, per §8's compactness goal) sharing
+the same `http.Server`/port that `ws` upgrades WebSocket connections
+on, so no extra port or process is needed for the frontend.
+
 - Published ports: Modbus TCP on **502**, backend HTTP (serves the
   frontend) + WebSocket on **3000**.
 - Single-container deployment is the current plan; splitting into multiple
@@ -492,131 +461,131 @@ certificate (§8.4) driving per-request authorization.
 | Container | Docker | |
 | Browser ↔ backend | WebSocket (port 3000) | |
 | External ↔ backend (attack surface) | Modbus TCP (port 502) | Exposed outside the container |
-| Modbus TCP server library | [`modbus-serial`](https://www.npmjs.com/package/modbus-serial) | `ServerTCP` class; actively maintained (releases into 2026) |
-| Physics (backend) | Hand-rolled 1D motion, no library | Decided 2026-09-10 — see §3.2; `matter.js` was the earlier candidate but not needed |
+| Modbus TCP server library | [`modbus-serial`](https://www.npmjs.com/package/modbus-serial) | `ServerTCP` class; actively maintained |
+| Physics (backend) | Hand-rolled 1D motion, no library | See §3.2; `matter.js` was the earlier candidate but not needed |
 
 **Target deployment environment:** a small single-board computer (e.g.
 Raspberry Pi), as a possible bridge to real GPIO-connected hardware (see
-"Open Questions"). This motivates keeping the implementation compact and
-avoiding heavyweight dependencies where reasonably possible, throughout
-the stack — not just in the control logic.
+§9.4). This motivates keeping the implementation compact and avoiding
+heavyweight dependencies where reasonably possible, throughout the stack
+— not just in the control logic.
 
-## 9. Open Questions / Future Work
+## 9. Attack Scripts, Known Limitations & Open Questions
 
-- **GPIO / real hardware bridge (stretch goal).** The project proposal
-  describes bridging simulated tags to a Raspberry Pi's GPIO pins to
-  drive/read real actuators and sensors mirroring the simulation. How this
-  relates to the Modbus TCP attack surface (e.g. whether attack scripts
-  would run against the GPIO-bridged hardware directly) is not yet fully
-  worked out.
-- **Existing attack scripts — resolved (2026-09-11), see `attacks/`.**
-  The original `attacks/` scripts (Python 2) don't run as-is, but more
-  importantly, 3 of the 4 (`move_and_fill.py`, `never_stop.py`,
-  `stop_and_fill.py`) depend on writing directly to `LEVEL`/`CONTACT`
-  (sensor spoofing). That only worked because the original `modbus.py`
-  backs Coils/Discrete Inputs/Holding Registers/Input Registers with the
-  *same* shared `ModbusSequentialDataBlock` — so a Holding Register write
-  (the only write function code the scripts actually use) leaks straight
-  through to what a Discrete Input read returns. **This is not a
-  Modbus-protocol vulnerability; it's an implementation bug in the
-  original server.** The Modbus spec has no write function code that
-  targets a Discrete Input at all (05/15 write Coils, 06/16 write Holding
-  Registers only) — a real, standards-compliant Modbus device (the
-  requirement in CLAUDE.md constraint #1) cannot have a writable DI, full
-  stop. Deliberately reintroducing that bug to keep 3 old scripts working
-  would directly contradict constraint #1, not just constraint #2 (DI/CO
-  separation).
-  - **Decision: keep `LEVEL`/`CONTACT` as genuine Discrete Inputs**, and
-    replace the 3 sensor-spoofing scripts with attacks against the
-    surface that's actually real here:
-    - `RUN=0` flood — direct port of `stop_all.py`; a legitimate Coil
-      write, works unchanged. Plant halted (DoS).
-    - `RUN=1` flood — replaces `never_stop.py`'s intent. Not sensor
-      spoofing; just out-racing any legitimate Stop command from the
-      HMI, since whichever write lands most recently before the next
-      scan wins. Denial of operator control, not denial of service.
-    - `MOTOR`/`NOZZLE` force-write flood — replaces
-      `move_and_fill.py`/`stop_and_fill.py`. **Verified (2026-09-11) to
-      have zero effect on the physical simulation**: `worldSim.advance()`
-      only ever runs off the value `softPlc.tick()` just freshly
-      computed (§6.1), never off whatever a Modbus write landed mid-scan
-      — Node's single-threaded event loop makes this deterministic, not
-      a timing race. Confirmed empirically: 2,602 forced `MOTOR=true`
-      writes over 4s while a bottle filled at the station didn't stop it
-      reaching `fillLevel: 100` on schedule. What this attack *does*
-      demonstrate: a real, standards-compliant scan-cycle PLC
-      self-heals a naive Coil-force attack within one scan — a genuine,
-      documented ICS mitigation pattern — while still leaking a
-      transient (≤100ms) false reading to anything polling that Coil
-      directly over Modbus. Good teaching material either way: it shows
-      both a working exploit path (`RUN`) and a specific reason a
-      superficially similar one doesn't work.
-    - `RUN` on/off toggle flood (`disrupt_spawn.py`, added 2026-09-11,
-      no original counterpart) — while manually driving the HMI, Mai
-      noticed rapidly toggling `RUN` visibly disrupted bottle spacing,
-      traced to `worldSim.js`'s bottle-spawn timer (`_tickCount`)
-      advancing every scan regardless of `MOTOR`, decoupled from
-      whether the conveyor is actually moving. **Verified** with the
-      script's `--verify` flag: continuous `RUN=1` gives a rock-steady
-      ~0.80s interval between bottles reaching the station (matches
-      `SPAWN_INTERVAL_TICKS * SCAN_INTERVAL_MS`); toggling `RUN` every
-      0.3s instead gives an irregular 1.3-4.0s interval. Note this is
-      the *opposite* of the initial hypothesis (bottles bunching up
-      closer together) — the conveyor motor simply isn't running for
-      roughly half of every toggle cycle, so arrivals end up slower and
-      irregular, not closer together. Same broader point as the `RUN=1`
-      flood above: unlike the MOTOR/NOZZLE case, abusing a legitimate
-      Coil (`RUN`) has a real, measurable effect on the physical
-      process.
-    - Read-only reconnaissance (`recon.py`, added 2026-09-11, no
-      original counterpart) — the only one of the five that sends zero
-      writes. Polls all five registers and logs every change with a
-      timestamp, demonstrating that Modbus TCP's lack of authentication
-      makes the entire process observable to anyone who can reach
-      `:502`, with no active attack (and no trace on the plant/operator
-      side) required at all. Complements the four write-based attacks
-      above with the reconnaissance phase that typically precedes them
-      in a real ICS intrusion.
-- **Attack-surface usability — register-map docs resolved (2026-09-11),
-  multi-instance deliberately deferred.** Standalone attacker-facing
-  documentation now exists at `REGISTER_MAP.md` (register map, control
-  logic, and what's known to work/not work — no design history, unlike
-  this file). Multi-instance support (letting several students each get
-  their own isolated simulator instance) was raised and explicitly
-  deferred as speculative — not needed for the current single-instance
-  scope, revisit only if an actual multi-student deployment need comes
-  up.
-- **Resolved (2026-09-11): what happens if an unexpected bug crashes the
-  server while a student is using it.** Code review (2026-09-11, see the
-  "Existing attack scripts" entry above for the same review pass) found
-  that `backend/src/server.js`'s WebSocket message handler and the
-  Soft-PLC's `tick` handler (the 100ms scan loop) had zero error
-  handling — an uncaught throw in either takes down the whole process,
-  Modbus TCP server included, since they all share one process. Two
-  options were considered:
-  1. A blanket `process.on('uncaughtException'/'unhandledRejection')`
-     handler that logs and keeps the process alive.
-  2. Targeted `try/catch` around the specific risky handlers (skip this
-     one WS message / this one scan tick, log it, let the next one try
-     again), plus process-level recovery (an orchestrator restart) for
-     anything that still slips through.
-  **Went with (2).** Node's own guidance against surviving an
-  `uncaughtException` in place applies here too: after an unexpected
-  throw, in-memory state (the register store, the World Simulation's
-  bottle list) might be partially mutated, and blanket-catching would
-  keep serving from that possibly-torn state indefinitely instead of
-  starting clean. The targeted catches added to `server.js`'s WS handler
-  and `tick` handler are safe specifically because the mutations they
-  guard are synchronous with no `await`/I/O in the middle — there's no
-  window for a genuinely torn state the way there could be with async
-  work, so "skip this one message/scan, log it, keep going" is a
-  reasonable failure mode. For whatever isn't covered by those (a truly
-  unanticipated crash), the fix is a clean process restart rather than
-  limping along — `docker run --restart=unless-stopped` (see root
-  `README.md`), not an in-process safety net — since a few seconds of
-  downtime while Docker restarts the container is a better outcome than
-  either staying down until someone notices, or continuing to run
-  against state nobody can vouch for.
+### 9.1 Attack Scripts (`attacks/`)
+
+The original `attacks/` scripts (Python 2) don't run as-is, but more
+importantly, 3 of the 4 (`move_and_fill.py`, `never_stop.py`,
+`stop_and_fill.py`) depended on writing directly to `LEVEL`/`CONTACT`
+(sensor spoofing). That only worked because the original `modbus.py`
+backs Coils/Discrete Inputs/Holding Registers/Input Registers with the
+*same* shared `ModbusSequentialDataBlock` — so a Holding Register write
+(the only write function code the scripts actually use) leaks straight
+through to what a Discrete Input read returns. **This is not a
+Modbus-protocol vulnerability; it's an implementation bug in the
+original server.** The Modbus spec has no write function code that
+targets a Discrete Input at all (05/15 write Coils, 06/16 write Holding
+Registers only) — a real, standards-compliant Modbus device (constraint
+#1 in `CLAUDE.md`) cannot have a writable DI, full stop. Deliberately
+reintroducing that bug to keep the old scripts working would directly
+contradict constraint #1, not just constraint #2 (DI/CO separation).
+
+`LEVEL`/`CONTACT` stay genuine Discrete Inputs. The 3 sensor-spoofing
+scripts are replaced by attacks against the surface that's actually real
+here:
+
+- `stop_all.py` — `RUN=0` flood, a direct port of the original; a
+  legitimate Coil write, works unchanged. Plant halted (DoS).
+- `deny_stop.py` — `RUN=1` flood, replacing `never_stop.py`'s intent.
+  Not sensor spoofing; just out-racing any legitimate Stop command from
+  the HMI, since whichever write lands most recently before the next
+  scan wins. Denial of operator control, not denial of service.
+- `force_coil_lie.py` — `MOTOR`/`NOZZLE` force-write flood, replacing
+  `move_and_fill.py`/`stop_and_fill.py`. Has **zero effect on the
+  physical simulation**: `worldSim.advance()` only ever runs off the
+  value `softPlc.tick()` just freshly computed (§6.1), never off
+  whatever a Modbus write landed mid-scan — Node's single-threaded event
+  loop makes this deterministic, not a timing race. What this attack
+  *does* demonstrate: a real, standards-compliant scan-cycle PLC
+  self-heals a naive Coil-force attack within one scan — a genuine,
+  documented ICS mitigation pattern — while still leaking a transient
+  (≤100ms) false reading to anything polling that Coil directly over
+  Modbus. Good teaching material either way: it shows both a working
+  exploit path (`RUN`) and a specific reason a superficially similar one
+  doesn't work.
+- `disrupt_spawn.py` — `RUN` on/off toggle flood, no original
+  counterpart. Rapidly toggling `RUN` visibly disrupts bottle spacing:
+  `worldSim.js`'s bottle-spawn timer (`_tickCount`) advances every scan
+  regardless of `MOTOR`, decoupled from whether the conveyor is actually
+  moving. Continuous `RUN=1` gives a steady spawn interval; toggling
+  `RUN` gives an irregular, *longer* one — the opposite of the naive
+  hypothesis that bottles would bunch up closer together. The conveyor
+  motor simply isn't running for roughly half of every toggle cycle, so
+  arrivals end up slower and irregular, not closer together. Same
+  broader point as the `RUN=1` flood above: unlike the MOTOR/NOZZLE
+  case, abusing a legitimate Coil (`RUN`) has a real, measurable effect
+  on the physical process.
+- `recon.py` — read-only reconnaissance, the only one of the five that
+  sends zero writes. Polls all five registers and logs every change with
+  a timestamp, demonstrating that Modbus TCP's lack of authentication
+  makes the entire process observable to anyone who can reach `:502`,
+  with no active attack (and no trace on the plant/operator side)
+  required at all. Complements the four write-based attacks above with
+  the reconnaissance phase that typically precedes them in a real ICS
+  intrusion.
+- `deny_stop_authenticated.py` — the mbaps (§6.3) counterpart to
+  `deny_stop.py`: floods `RUN=1` against `:802` using a valid `Operator`
+  certificate. Demonstrates that mutual TLS answers *who* is writing,
+  not *how often* — every write is accepted at the Modbus level, and
+  only `tamperWarning` (§6.2) catches it, since that check runs on the
+  shared register state regardless of which port or identity a write
+  arrived through.
+
+### 9.2 Error Handling & Crash Recovery
+
+`server.js`'s WebSocket message handler and the Soft-PLC's `tick`
+handler (the 100ms scan loop) use targeted `try/catch` around each risky
+handler (skip this one WS message / this one scan tick, log it, let the
+next one try again) rather than a blanket
+`process.on('uncaughtException'/'unhandledRejection')` handler that logs
+and keeps the process alive.
+
+This is a deliberate choice: after an unexpected throw, in-memory state
+(the register store, the World Simulation's bottle list) might be
+partially mutated, and blanket-catching would keep serving from that
+possibly-torn state indefinitely instead of starting clean — Node's own
+guidance against surviving an `uncaughtException` in place applies here
+too. The targeted catches in `server.js`'s WS handler and `tick` handler
+are safe specifically because the mutations they guard are synchronous
+with no `await`/I/O in the middle — there's no window for a genuinely
+torn state the way there could be with async work, so "skip this one
+message/scan, log it, keep going" is a reasonable failure mode. For
+whatever isn't covered by those (a truly unanticipated crash), the fix
+is a clean process restart rather than limping along — `docker run
+--restart=unless-stopped` (see root `README.md`), not an in-process
+safety net — since a few seconds of downtime while Docker restarts the
+container is a better outcome than either staying down until someone
+notices, or continuing to run against state nobody can vouch for.
+
+### 9.3 Attack-Surface Usability
+
+Standalone attacker-facing documentation exists at `REGISTER_MAP.md`
+(register map, control logic, and what's known to work/not work — no
+design history, unlike this file), aimed at (future) students writing
+their own attack scripts against this simulator.
+
+Multi-instance support (letting several students each get their own
+isolated simulator instance) was raised and explicitly deferred as
+speculative — not needed for the current single-instance scope, revisit
+only if an actual multi-student deployment need comes up.
+
+### 9.4 Open Question: GPIO / Real Hardware Bridge (stretch goal)
+
+The project proposal describes bridging simulated tags to a Raspberry
+Pi's GPIO pins to drive/read real actuators and sensors mirroring the
+simulation. How this relates to the Modbus TCP attack surface (e.g.
+whether attack scripts would run against the GPIO-bridged hardware
+directly) is not yet fully worked out.
 
 ## 10. References
 
