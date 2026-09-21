@@ -87,10 +87,11 @@ consistent when attack scripts manipulate the plant externally.
 physical process here doesn't need one: bottles move in a straight line
 along the conveyor with no rotation, no gravity, and no multi-body
 collision resolution — it reduces to `position += speed` per scan tick
-plus a threshold check. This is exactly the case CLAUDE.md's constraint #4
-(compact, SBC-friendly) anticipates. Implemented in
-`backend/src/worldSim.js`, driven synchronously off the Soft-PLC's own
-scan tick (see §3.2.1) rather than an independent timer.
+plus a threshold check. This also keeps the implementation compact and
+dependency-light, which matters given the target deployment is a small
+single-board computer (§8). Implemented in `backend/src/worldSim.js`,
+driven synchronously off the Soft-PLC's own scan tick (see §3.2.1)
+rather than an independent timer.
 
 The original implementation had no lifecycle management for generated
 objects (bottles/liquid drops accumulated indefinitely once spawned, with
@@ -228,6 +229,7 @@ Message format:
   "payload": {
     "RUN": true, "MOTOR": true, "NOZZLE": false,
     "LEVEL": false, "CONTACT": true,
+    "tamperWarning": false,
     "bottles": [ /* render-ready objects from the World Simulation */ ]
   }
 }
@@ -305,8 +307,8 @@ rather than only reacting to individual register-write events:
 - **Why `MOTOR`/`NOZZLE` stay ordinary writable Coils, even though they're
   computed outputs:** a real PLC's output coils are directly forceable
   over the wire too, and that forceability is itself part of the attack
-  surface this project exists to provide (see `CLAUDE.md` constraint 1).
-  So a Modbus client is allowed to write `MOTOR`/`NOZZLE` directly at any
+  surface this project exists to provide. So a Modbus client is allowed
+  to write `MOTOR`/`NOZZLE` directly at any
   time — but because step 3 above re-asserts the state machine's own
   computed value every tick regardless of any external write, a forced
   value only holds until the next scan (≤100 ms) unless the underlying
@@ -369,13 +371,15 @@ An **additional, opt-in** Modbus endpoint implementing the real
 [MODBUS/TCP Security spec](https://www.modbus.org/file/secure/modbussecurityprotocol.pdf)
 (MB-TCP-Security-v36): standard Modbus ADU (MBAP + PDU) carried inside a
 mutually-authenticated TLS session, with a client role read from its
-certificate (§8.4) driving per-request authorization.
+certificate driving per-request authorization.
 
-- **Why this exists despite CLAUDE.md constraint #1** ("don't add
-  authentication... to the Modbus TCP server"): this is framed as a
-  comparison exercise — a protected variant exists alongside the original
+- **Why this exists without contradicting the plain server's design
+  goal** (the `:502` server, §3.3, is deliberately left exactly as
+  unauthenticated and unencrypted as real Modbus TCP, since that's the
+  attack surface this project needs to provide): this protected variant
+  is framed as a comparison exercise — it exists alongside the original
   unprotected target so the same attack scripts can be run against both
-  to see what actually changes. The plain `:502` server (§3.3) is
+  to see what actually changes. The plain `:502` server itself is
   untouched and stays exactly as attackable as real, unprotected Modbus
   TCP; this is a second, separate port (`:802`, `secureModbusServer.js`),
   off by default (`MODBUS_SECURITY_ENABLED=true` to turn it on), reading
@@ -387,13 +391,15 @@ certificate (§8.4) driving per-request authorization.
   (`certs/generate-certs.sh`), or the connection never yields a Modbus
   response. Two roles are provisioned, `Operator` (read + write) and
   `Viewer` (read only); a write attempt from a `Viewer` gets Modbus
-  exception code 01 (Illegal Function), per §8.4's "NOT_AUTHORIZED" path.
-- **One deliberate simplification:** §8.4 carries the client's Role in a
-  custom x.509v3 certificate extension (OID `1.3.6.1.4.1.50316.802.1`).
-  Node's `tls`/`crypto` modules have no generic "read this arbitrary OID
-  extension" call without a third-party ASN.1 parser, so this demo reads
-  the role from the certificate's standard Organizational Unit (`OU`)
-  field instead (kept dependency-free, CLAUDE.md constraint #4).
+  exception code 01 (Illegal Function), per the spec's
+  "NOT_AUTHORIZED" path.
+- **One deliberate simplification:** the spec carries the client's Role
+  in a custom x.509v3 certificate extension (OID
+  `1.3.6.1.4.1.50316.802.1`). Node's `tls`/`crypto` modules have no
+  generic "read this arbitrary OID extension" call without a
+  third-party ASN.1 parser, so this demo reads the role from the
+  certificate's standard Organizational Unit (`OU`) field instead
+  (kept dependency-free, in line with the compactness goal from §8).
   Everything else — real client certs, real mutual TLS, a real
   role-driven allow/deny decision — is the genuine mechanism.
 - **Two Node.js TLS API gotchas this implementation works around:**
@@ -465,12 +471,11 @@ on, so no extra port or process is needed for the frontend.
 | Physics (backend) | Hand-rolled 1D motion, no library | See §3.2; `matter.js` was the earlier candidate but not needed |
 
 **Target deployment environment:** a small single-board computer (e.g.
-Raspberry Pi), as a possible bridge to real GPIO-connected hardware (see
-§9.4). This motivates keeping the implementation compact and avoiding
-heavyweight dependencies where reasonably possible, throughout the stack
-— not just in the control logic.
+Raspberry Pi). This motivates keeping the implementation compact and
+avoiding heavyweight dependencies where reasonably possible, throughout
+the stack — not just in the control logic.
 
-## 9. Attack Scripts, Known Limitations & Open Questions
+## 9. Attack Scripts & Known Limitations
 
 ### 9.1 Attack Scripts (`attacks/`)
 
@@ -485,10 +490,12 @@ through to what a Discrete Input read returns. **This is not a
 Modbus-protocol vulnerability; it's an implementation bug in the
 original server.** The Modbus spec has no write function code that
 targets a Discrete Input at all (05/15 write Coils, 06/16 write Holding
-Registers only) — a real, standards-compliant Modbus device (constraint
-#1 in `CLAUDE.md`) cannot have a writable DI, full stop. Deliberately
-reintroducing that bug to keep the old scripts working would directly
-contradict constraint #1, not just constraint #2 (DI/CO separation).
+Registers only) — a real, standards-compliant Modbus device cannot have
+a writable DI, full stop, and staying standards-compliant is the whole
+point of this being a genuine, attackable Modbus TCP target (§3.3).
+Deliberately reintroducing that bug to keep the old scripts working
+would break both that standards-compliance goal and the DI/CO
+separation described in §4.
 
 `LEVEL`/`CONTACT` stay genuine Discrete Inputs. The 3 sensor-spoofing
 scripts are replaced by attacks against the surface that's actually real
@@ -578,14 +585,6 @@ Multi-instance support (letting several students each get their own
 isolated simulator instance) was raised and explicitly deferred as
 speculative — not needed for the current single-instance scope, revisit
 only if an actual multi-student deployment need comes up.
-
-### 9.4 Open Question: GPIO / Real Hardware Bridge (stretch goal)
-
-The project proposal describes bridging simulated tags to a Raspberry
-Pi's GPIO pins to drive/read real actuators and sensors mirroring the
-simulation. How this relates to the Modbus TCP attack surface (e.g.
-whether attack scripts would run against the GPIO-bridged hardware
-directly) is not yet fully worked out.
 
 ## 10. References
 
