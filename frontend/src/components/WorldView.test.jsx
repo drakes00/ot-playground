@@ -303,6 +303,30 @@ describe('WorldView', () => {
     expect(drops.length).toBeLessThanOrEqual(400);
   });
 
+  it('keeps a single overflowing bottle\'s puddle spread near its own position even at an extreme amount, with no neighboring bottles (regression, 2026-10-05)', () => {
+    // Found live (screenshot-verified by Mai, belt stopped, one bottle
+    // actually overflowing): with no real neighboring bottle on either
+    // side, laneBounds() defaults minX/maxX to the conveyor's own far
+    // edges, so a big enough amount used to spread this ONE puddle evenly
+    // across the ENTIRE conveyor — including right next to totally
+    // unrelated bottles several spawn-intervals away. Every drop should
+    // stay within LOCAL_SPREAD_HALF_WIDTH (90px) of the overflowing
+    // bottle's own center, no matter how large the amount gets.
+    const state = {
+      RUN: false, MOTOR: false, NOZZLE: true, LEVEL: true, CONTACT: true,
+      bottles: [{ position: 50, fillLevel: 16965 }],
+    };
+    const { container } = render(<WorldView state={state} />);
+    const cxs = Array.from(container.querySelectorAll('.water-drop')).map((d) => Number(d.getAttribute('cx')));
+    expect(cxs.length).toBeGreaterThan(0);
+    const CONVEYOR_X = 20;
+    const PX_PER_UNIT = 480 / 80;
+    const bottleCenterX = CONVEYOR_X + 50 * PX_PER_UNIT;
+    for (const cx of cxs) {
+      expect(Math.abs(cx - bottleCenterX)).toBeLessThanOrEqual(90);
+    }
+  });
+
   it('fills the whole gap evenly when boxed in by bottles on both sides, not just the two edges', () => {
     // Clamping outward-spreading drops to the boundary, and piling extras
     // up in place, put nearly all of them at just the two edges — reading

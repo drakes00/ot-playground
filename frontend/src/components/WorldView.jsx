@@ -64,6 +64,19 @@ const LANE_DROP_R = 2.2;
 // are increased so a moderate amount of overflow visibly reaches well
 // into open lane, not just the few px next to its source.
 const LANE_DROP_SPACING = 18;
+// How far a puddle may spread sideways from its own source before
+// switching to stacking further rows (see laneDrops() below) when
+// there's no actual neighboring bottle pinning it in sooner — without
+// this, `laneBounds()` defaulting an unconstrained side to the
+// conveyor's own far edge let a single large-enough puddle spread
+// evenly across the ENTIRE conveyor, including right next to totally
+// unrelated bottles several spawn-intervals away (found live,
+// 2026-10-05, screenshot-verified by Mai with the belt stopped and
+// only one bottle actually overflowing). Set to the same ~90px bottles
+// normally sit apart (LANE_DROP_SPACING's own comment above) — far
+// enough to still visibly "reach into open lane" per that original
+// goal, not so far it reads as unrelated to its own source.
+const LOCAL_SPREAD_HALF_WIDTH = 90;
 // A rendering-cost safety net only — never meant to be reached in an
 // ordinary demo, and raised well past that (previously 40, which WAS
 // being hit and plateauing: Mai's feedback, 2026-09-30, "it stops
@@ -125,7 +138,16 @@ function jitter(seed) {
 // along with it for free.
 function laneDrops(amount, centerX, minX, maxX) {
   const count = Math.min(MAX_LANE_DROPS, 1 + Math.floor(amount / 15));
-  const availableWidth = Math.max(0, maxX - minX);
+  // Whichever bound is tighter wins: a real neighboring bottle closer
+  // than LOCAL_SPREAD_HALF_WIDTH still squeezes the puddle correctly
+  // (unchanged from before), but a side with no real neighbor — where
+  // `minX`/`maxX` from laneBounds() default clear to the conveyor's own
+  // far edge — no longer lets this ONE puddle's "boxed in" row-stacking
+  // below sprawl across the whole belt (see LOCAL_SPREAD_HALF_WIDTH's
+  // own comment above).
+  const effMinX = Math.max(minX, centerX - LOCAL_SPREAD_HALF_WIDTH);
+  const effMaxX = Math.min(maxX, centerX + LOCAL_SPREAD_HALF_WIDTH);
+  const availableWidth = Math.max(0, effMaxX - effMinX);
   const naturalWidth = 2 * Math.ceil(count / 2) * LANE_DROP_SPACING;
 
   if (availableWidth > 0 && naturalWidth > availableWidth) {
@@ -165,8 +187,9 @@ function laneDrops(amount, centerX, minX, maxX) {
     // read as artificial/mechanical rather than like real spilled water
     // (Mai's feedback, 2026-09-30, screenshot-verified — an evenly-spaced
     // row of drops spanning an entire empty conveyor looked unnatural).
-    // Clamped to [minX, maxX] afterward — jitter must never push an edge
-    // drop past the actual boundary (e.g. into a neighboring bottle).
+    // Clamped to [effMinX, effMaxX] afterward — jitter must never push an
+    // edge drop past the actual boundary (a neighboring bottle, or the
+    // local spread budget when there isn't one).
     const cellWidth = columnsThisRow > 1 ? availableWidth / (columnsThisRow - 1) : 0;
     const drops = [];
     for (let i = 0; i < count; i++) {
@@ -174,7 +197,7 @@ function laneDrops(amount, centerX, minX, maxX) {
       const posInRow = i % maxFittingDrops;
       const t = columnsThisRow === 1 ? 0.5 : posInRow / (columnsThisRow - 1);
       const cxJitter = (jitter(i + 1) - 0.5) * cellWidth * JITTER_FACTOR;
-      const cx = Math.min(maxX, Math.max(minX, minX + t * availableWidth + cxJitter));
+      const cx = Math.min(effMaxX, Math.max(effMinX, effMinX + t * availableWidth + cxJitter));
       const inRowWave = ((posInRow % 5) - 2) * 1.2;
       // Row 0 sits right on the belt's own surface — the small zigzag is
       // just an uneven-puddle-surface texture, not an overflow signal.
