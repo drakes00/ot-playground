@@ -22,6 +22,8 @@ attack the target is on this page.
 | `RUN` | Coil | 0 | Read/write | Operator start/stop command |
 | `MOTOR` | Coil | 1 | Read/write | Conveyor motor on/off (computed, see below) |
 | `NOZZLE` | Coil | 2 | Read/write | Fill nozzle open/closed (computed, see below) |
+| `MOTOR_MAINTENANCE` | Coil | 3 | Read/write | Force-I/O override: while set, `MOTOR` is no longer recomputed (see below) |
+| `NOZZLE_MAINTENANCE` | Coil | 4 | Read/write | Force-I/O override: while set, `NOZZLE` is no longer recomputed (see below) |
 | `LEVEL` | Discrete Input | 0 | Read-only | Sensor: bottle full |
 | `CONTACT` | Discrete Input | 1 | Read-only | Sensor: bottle in position |
 
@@ -58,6 +60,16 @@ recomputes `MOTOR`/`NOZZLE` from that table — from scratch, unconditionally.
   *zero* effect on the physical simulation itself (a bottle still fills
   and discharges on schedule no matter how fast you flood these), only
   a transient false reading for anything polling that Coil directly.
+- **...unless you set its `_MAINTENANCE` Coil first.** `MOTOR_MAINTENANCE`
+  / `NOZZLE_MAINTENANCE` model a real PLC's maintenance/force-I/O
+  feature (the kind Stuxnet abused): while one is set, the scan stops
+  recomputing that specific output entirely, so whatever you write to
+  `MOTOR`/`NOZZLE` next genuinely sticks instead of self-healing. This
+  is the real point of leverage for a lasting physical effect — e.g.
+  holding `NOZZLE` on past a full bottle for a genuine overflow, or
+  holding `MOTOR` on through the `FILLING` state so bottles never sit
+  still long enough to actually fill. Two-step write, every time:
+  `_MAINTENANCE` Coil first, then the Coil you actually want to hold.
 - **Writing `LEVEL`/`CONTACT` is not a thing** — there's no Modbus
   operation for it. If you've seen a *sensor-spoofing* attack against
   the original VirtuaPlant (writing what looks like a sensor register),
@@ -67,7 +79,9 @@ recomputes `MOTOR`/`NOZZLE` from that table — from scratch, unconditionally.
 
 ## Reference implementations
 
-`attacks/` in this repo has three working Python scripts
-(`stop_all.py`, `deny_stop.py`, `force_coil_lie.py`) built on the table
-above — see `attacks/README.md`. Not required reading: everything on
-this page is enough to write your own, in any language, from scratch.
+`attacks/` in this repo has several working Python scripts built on the
+table above — `stop_all.py`, `deny_stop.py`, `force_coil_lie.py`,
+`disrupt_spawn.py`, `force_maintenance_overflow.py`,
+`force_maintenance_underfill.py`, and the read-only `recon.py` — see
+`attacks/README.md`. Not required reading: everything on this page is
+enough to write your own, in any language, from scratch.
