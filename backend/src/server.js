@@ -1,11 +1,11 @@
-'use strict';
+"use strict";
 
 /**
  * Backend entry point: wires up the Soft-PLC (softPlc.js) to a Modbus TCP
  * server (the attack surface, ARCHITECTURE.md §3.3/§5.1) and a WebSocket
  * server (the browser-facing entry point, §3.4/§5.2).
  *
- * ✅ VERIFIED (2026-09-10, on Mai's machine): `npm install` + `npm start`,
+ * VERIFIED (2026-09-10, on Mai's machine): `npm install` + `npm start`,
  * then `node test/manual-modbus-check.js` — all 7 checks passed, including
  * the key §6.1 behavior (a forced write to MOTOR reverts within one scan
  * tick; a write to RUN persists). The Soft-PLC state machine itself
@@ -14,7 +14,7 @@
  * sandbox that couldn't reach the npm registry to install/run this
  * itself — verification happened afterward, on Mai's own machine.)
  *
- * ✅ VERIFIED (2026-09-10, Week 3, on Mai's machine): the World Simulation
+ * VERIFIED (2026-09-10, Week 3, on Mai's machine): the World Simulation
  * (worldSim.js) wiring below — `npm start`, then
  * `node test/manual-websocket-check.js` — a bottle spawns and its
  * position advances across `state_update` messages, all 4 checks passed.
@@ -27,21 +27,27 @@
  * assumptions only hold right after a restart).
  */
 
-const fs = require('fs');
-const http = require('http');
-const path = require('path');
-const ModbusRTU = require('modbus-serial');
-const WebSocket = require('ws');
-const { SoftPlc } = require('./softPlc');
-const { WorldSim } = require('./worldSim');
-const { createStaticHandler } = require('./staticServer');
-const { createSecureModbusServer } = require('./secureModbusServer');
-const { COILS, DISCRETE_INPUTS, MODBUS_PORT, MODBUS_SECURITY_PORT, WEBSOCKET_PORT } = require('./registers');
+const fs = require("fs");
+const http = require("http");
+const path = require("path");
+const ModbusRTU = require("modbus-serial");
+const WebSocket = require("ws");
+const { SoftPlc } = require("./softPlc");
+const { WorldSim } = require("./worldSim");
+const { createStaticHandler } = require("./staticServer");
+const { createSecureModbusServer } = require("./secureModbusServer");
+const {
+  COILS,
+  DISCRETE_INPUTS,
+  MODBUS_PORT,
+  MODBUS_SECURITY_PORT,
+  WEBSOCKET_PORT,
+} = require("./registers");
 
 // Built frontend assets, copied here by the Docker build (ARCHITECTURE.md
 // §7) — absent in local dev, where the frontend runs its own Vite dev
 // server instead and talks to this WebSocket port directly.
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const PUBLIC_DIR = path.join(__dirname, "..", "public");
 
 const plc = new SoftPlc();
 const world = new WorldSim();
@@ -60,6 +66,10 @@ const vector = {
         return plc.getState().MOTOR;
       case COILS.NOZZLE:
         return plc.getState().NOZZLE;
+      case COILS.MOTOR_MAINTENANCE:
+        return plc.getState().MOTOR_MAINTENANCE;
+      case COILS.NOZZLE_MAINTENANCE:
+        return plc.getState().NOZZLE_MAINTENANCE;
       default:
         throw new Error(`Illegal coil address: ${addr}`);
     }
@@ -67,13 +77,19 @@ const vector = {
   setCoil: (addr, value) => {
     switch (addr) {
       case COILS.RUN:
-        plc.setCoil('RUN', value);
+        plc.setCoil("RUN", value);
         break;
       case COILS.MOTOR:
-        plc.setCoil('MOTOR', value); // forced write; reverts next tick, §6.1
+        plc.setCoil("MOTOR", value); // forced write; reverts next tick, §6.1 (unless MOTOR_MAINTENANCE is set, §6.4)
         break;
       case COILS.NOZZLE:
-        plc.setCoil('NOZZLE', value); // forced write; reverts next tick, §6.1
+        plc.setCoil("NOZZLE", value); // forced write; reverts next tick, §6.1 (unless NOZZLE_MAINTENANCE is set, §6.4)
+        break;
+      case COILS.MOTOR_MAINTENANCE:
+        plc.setCoil("MOTOR_MAINTENANCE", value); // §6.4 — suspends MOTOR's scan re-assert while set
+        break;
+      case COILS.NOZZLE_MAINTENANCE:
+        plc.setCoil("NOZZLE_MAINTENANCE", value); // §6.4 — suspends NOZZLE's scan re-assert while set
         break;
       default:
         throw new Error(`Illegal coil address: ${addr}`);
@@ -92,16 +108,16 @@ const vector = {
 };
 
 const modbusServer = new ModbusRTU.ServerTCP(vector, {
-  host: '0.0.0.0', // published outside the Docker container — ARCHITECTURE.md §3.3
+  host: "0.0.0.0", // published outside the Docker container — ARCHITECTURE.md §3.3
   port: MODBUS_PORT,
   unitID: 1,
 });
 
-modbusServer.on('socketError', (err) => {
+modbusServer.on("socketError", (err) => {
   // A malformed/hostile client disconnecting or sending garbage is
   // expected here (this is an intentionally attackable target) — log,
   // don't crash.
-  console.error('[modbus] socket error:', err.message);
+  console.error("[modbus] socket error:", err.message);
 });
 
 // --- mbaps: MODBUS/TCP Security (secureModbusServer.js) -----------------
@@ -109,20 +125,25 @@ modbusServer.on('socketError', (err) => {
 // exactly as unprotected as real Modbus TCP is (CLAUDE.md constraint #1).
 // Off by default; enable with MODBUS_SECURITY_ENABLED=true once
 // certs/generate-certs.sh has been run (see certs/README.md).
-if (process.env.MODBUS_SECURITY_ENABLED === 'true') {
-  const certsDir = path.join(__dirname, '..', 'certs');
+if (process.env.MODBUS_SECURITY_ENABLED === "true") {
+  const certsDir = path.join(__dirname, "..", "certs");
   try {
     const tlsOptions = {
-      key: fs.readFileSync(path.join(certsDir, 'server.key')),
-      cert: fs.readFileSync(path.join(certsDir, 'server.crt')),
-      ca: fs.readFileSync(path.join(certsDir, 'ca.crt')),
+      key: fs.readFileSync(path.join(certsDir, "server.key")),
+      cert: fs.readFileSync(path.join(certsDir, "server.crt")),
+      ca: fs.readFileSync(path.join(certsDir, "ca.crt")),
     };
-    createSecureModbusServer(vector, { port: MODBUS_SECURITY_PORT, tlsOptions });
-    console.log(`[mbaps] MODBUS/TCP Security server listening on 0.0.0.0:${MODBUS_SECURITY_PORT}`);
+    createSecureModbusServer(vector, {
+      port: MODBUS_SECURITY_PORT,
+      tlsOptions,
+    });
+    console.log(
+      `[mbaps] MODBUS/TCP Security server listening on 0.0.0.0:${MODBUS_SECURITY_PORT}`,
+    );
   } catch (err) {
     console.error(
       `[mbaps] MODBUS_SECURITY_ENABLED=true but certs are missing/unreadable (${err.message}). ` +
-        'Run certs/generate-certs.sh first.',
+        "Run certs/generate-certs.sh first.",
     );
   }
 }
@@ -135,45 +156,51 @@ if (process.env.MODBUS_SECURITY_ENABLED === 'true') {
 const httpServer = http.createServer(createStaticHandler(PUBLIC_DIR));
 const wss = new WebSocket.Server({ server: httpServer });
 
-function stateUpdateMessage(state, bottles) {
+function stateUpdateMessage(state, worldState) {
   return JSON.stringify({
-    type: 'state_update',
+    type: "state_update",
     payload: {
       RUN: state.RUN,
       MOTOR: state.MOTOR,
       NOZZLE: state.NOZZLE,
+      MOTOR_MAINTENANCE: state.MOTOR_MAINTENANCE, // ARCHITECTURE.md §6.4
+      NOZZLE_MAINTENANCE: state.NOZZLE_MAINTENANCE, // ARCHITECTURE.md §6.4
       LEVEL: state.LEVEL,
       CONTACT: state.CONTACT,
       tamperWarning: state.tamperWarning, // ARCHITECTURE.md §6.2 — RUN write-flood detector
-      bottles, // [{ position, fillLevel }, ...] — ARCHITECTURE.md §3.2
+      bottles: worldState.bottles, // [{ position, fillLevel }, ...] — ARCHITECTURE.md §3.2
+      floorPuddles: worldState.floorPuddles, // [{ position, amount }, ...] — ARCHITECTURE.md §6.4 addendum, NOZZLE forced on with no bottle present
     },
   });
 }
 
-wss.on('connection', (ws) => {
+wss.on("connection", (ws) => {
   // On connect (and equally on reconnect), send a full snapshot immediately.
   // plc.getState() only covers the five real registers (by design — see
   // softPlc.js), so tamperWarning has to be layered on separately here,
   // same as every 'tick' payload already does via the tick event's state.
   ws.send(
-    stateUpdateMessage({ ...plc.getState(), tamperWarning: plc.tamperWarning }, world.getState().bottles),
+    stateUpdateMessage(
+      { ...plc.getState(), tamperWarning: plc.tamperWarning },
+      world.getState(),
+    ),
   );
 
-  ws.on('message', (raw) => {
+  ws.on("message", (raw) => {
     let msg;
     try {
       msg = JSON.parse(raw);
     } catch (err) {
-      console.error('[ws] bad message:', err.message);
+      console.error("[ws] bad message:", err.message);
       return;
     }
-    if (msg && msg.type === 'command' && msg.tag === 'RUN') {
+    if (msg && msg.type === "command" && msg.tag === "RUN") {
       try {
-        plc.setCoil('RUN', Boolean(msg.value));
+        plc.setCoil("RUN", Boolean(msg.value));
       } catch (err) {
         // Same reasoning as the tick handler below: don't let one bad
         // message take the whole process down.
-        console.error('[ws] failed to apply command:', err.message);
+        console.error("[ws] failed to apply command:", err.message);
       }
     }
     // MOTOR/NOZZLE are computed outputs, not something the HMI should
@@ -182,7 +209,7 @@ wss.on('connection', (ws) => {
   });
 });
 
-plc.on('tick', (state) => {
+plc.on("tick", (state) => {
   // Everything below is wrapped in one try/catch, not left to crash the
   // process: this handler runs unconditionally every 100ms regardless of
   // any single request, so an uncaught throw here is more severe than in
@@ -206,23 +233,25 @@ plc.on('tick', (state) => {
     // *next* scan's tick() reads them at the top (real PLC scan order:
     // read inputs -> compute -> write outputs, repeated every scan).
     const sensors = world.getSensors();
-    plc.setDiscreteInput('CONTACT', sensors.CONTACT);
-    plc.setDiscreteInput('LEVEL', sensors.LEVEL);
+    plc.setDiscreteInput("CONTACT", sensors.CONTACT);
+    plc.setDiscreteInput("LEVEL", sensors.LEVEL);
 
-    const msg = stateUpdateMessage(state, world.getState().bottles);
+    const msg = stateUpdateMessage(state, world.getState());
     for (const client of wss.clients) {
       if (client.readyState === WebSocket.OPEN) {
         client.send(msg);
       }
     }
   } catch (err) {
-    console.error('[tick] unexpected error, skipping this scan:', err.message);
+    console.error("[tick] unexpected error, skipping this scan:", err.message);
   }
 });
 
 plc.start();
 
-httpServer.listen(WEBSOCKET_PORT, '0.0.0.0', () => {
-  console.log(`[http] Frontend + WebSocket server listening on 0.0.0.0:${WEBSOCKET_PORT}`);
+httpServer.listen(WEBSOCKET_PORT, "0.0.0.0", () => {
+  console.log(
+    `[http] Frontend + WebSocket server listening on 0.0.0.0:${WEBSOCKET_PORT}`,
+  );
 });
 console.log(`[modbus] Modbus TCP server listening on 0.0.0.0:${MODBUS_PORT}`);

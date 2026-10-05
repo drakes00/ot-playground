@@ -19,12 +19,14 @@ test('computeOutputs matches the ARCHITECTURE.md §6 state table', () => {
   }
 });
 
-test('SoftPlc starts in the STOPPED startup state (§6.1)', () => {
+test('SoftPlc starts in the STOPPED startup state (§6.1), maintenance modes off (§6.4)', () => {
   const plc = new SoftPlc();
   assert.deepEqual(plc.getState(), {
     RUN: false,
     MOTOR: false,
     NOZZLE: false,
+    MOTOR_MAINTENANCE: false,
+    NOZZLE_MAINTENANCE: false,
     LEVEL: false,
     CONTACT: false,
   });
@@ -146,5 +148,46 @@ test('tamperWarning clears again once the RUN-write burst falls out of the windo
 
 test("tamperWarning is not part of getState()'s register snapshot", () => {
   const plc = new SoftPlc();
-  assert.deepEqual(Object.keys(plc.getState()).sort(), ['CONTACT', 'LEVEL', 'MOTOR', 'NOZZLE', 'RUN']);
+  assert.deepEqual(Object.keys(plc.getState()).sort(), [
+    'CONTACT',
+    'LEVEL',
+    'MOTOR',
+    'MOTOR_MAINTENANCE',
+    'NOZZLE',
+    'NOZZLE_MAINTENANCE',
+    'RUN',
+  ]);
+});
+
+// ARCHITECTURE.md §6.4: this is the maintenance-mode counterpart to the
+// "reverts on the next tick" test above — same forced write, but with the
+// variable's maintenance Coil set first, so this time it's expected to
+// stick instead of reverting.
+test('a forced write to MOTOR/NOZZLE sticks across ticks while its maintenance Coil is set (§6.4)', () => {
+  const plc = new SoftPlc();
+  plc.setCoil('RUN', true);
+  plc.tick(); // -> IDLE: MOTOR=true, NOZZLE=false
+
+  plc.setCoil('NOZZLE_MAINTENANCE', true);
+  plc.setCoil('NOZZLE', true); // force NOZZLE on while the state machine wants it off (IDLE)
+  plc.tick();
+  plc.tick();
+  plc.tick();
+  assert.equal(plc.getState().NOZZLE, true, 'forced NOZZLE value survives repeated ticks under maintenance mode');
+  assert.equal(plc.getState().MOTOR, true, 'MOTOR is unaffected — only NOZZLE is in maintenance mode');
+});
+
+test('turning maintenance mode back off resumes the normal re-assert on the very next tick (§6.4)', () => {
+  const plc = new SoftPlc();
+  plc.setCoil('RUN', true);
+  plc.tick(); // -> IDLE: MOTOR=true, NOZZLE=false
+
+  plc.setCoil('NOZZLE_MAINTENANCE', true);
+  plc.setCoil('NOZZLE', true);
+  plc.tick();
+  assert.equal(plc.getState().NOZZLE, true, 'forced value holds while maintenance mode is on');
+
+  plc.setCoil('NOZZLE_MAINTENANCE', false);
+  plc.tick();
+  assert.equal(plc.getState().NOZZLE, false, 'state machine\'s own IDLE value (NOZZLE=false) reasserted immediately');
 });

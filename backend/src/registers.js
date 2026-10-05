@@ -5,8 +5,10 @@
  * See ../../ARCHITECTURE.md §4 for the full rationale (single Modbus
  * register space, DI/CO distinction honored, unit ID fixed at 1).
  *
- * Coils (RW, bool): operator/attacker input (RUN) and computed outputs
- * (MOTOR, NOZZLE) that the Soft-PLC re-asserts every scan tick (§6.1).
+ * Coils (RW, bool): operator/attacker input (RUN), computed outputs
+ * (MOTOR, NOZZLE) that the Soft-PLC re-asserts every scan tick (§6.1),
+ * and per-variable maintenance-mode overrides (MOTOR_MAINTENANCE,
+ * NOZZLE_MAINTENANCE) that suspend that re-assert (§6.4).
  * Discrete Inputs (RO, bool): sensor readings (LEVEL, CONTACT), owned by
  * the World Simulation (worldSim.js) and fed into the Soft-PLC every scan.
  */
@@ -17,6 +19,15 @@ const COILS = Object.freeze({
   RUN: 0,
   MOTOR: 1,
   NOZZLE: 2,
+  MOTOR_MAINTENANCE: 3,
+  NOZZLE_MAINTENANCE: 4,
+});
+
+// Coils whose scan-cycle re-assert (§6.1) can be suspended per-variable by
+// the corresponding *_MAINTENANCE Coil (ARCHITECTURE.md §6.4).
+const MAINTAINABLE_COILS = Object.freeze({
+  MOTOR: 'MOTOR_MAINTENANCE',
+  NOZZLE: 'NOZZLE_MAINTENANCE',
 });
 
 const DISCRETE_INPUTS = Object.freeze({
@@ -60,12 +71,14 @@ const WORLD = Object.freeze({
   CONVEYOR_SPEED: 3, // position units moved per tick while MOTOR is true
   FILL_RATE: 15, // fill-level units added per tick while NOZZLE is true
   BOTTLE_CAPACITY: 100, // fill-level at which the LEVEL sensor trips
+  OVERFLOW_DRAIN_RATE: 10, // excess-above-capacity units lost per tick while MOTOR moves an overflowing bottle (§6.4 addendum)
   SPAWN_INTERVAL_TICKS: 5, // ticks between new empty bottles spawning at position 0
 });
 
 module.exports = {
   UNIT_ID,
   COILS,
+  MAINTAINABLE_COILS,
   DISCRETE_INPUTS,
   MODBUS_PORT,
   MODBUS_SECURITY_PORT,

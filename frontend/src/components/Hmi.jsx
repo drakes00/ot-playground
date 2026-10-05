@@ -9,6 +9,8 @@ const TAGS = [
   { key: 'RUN', label: 'RUN', kind: 'Coil' },
   { key: 'MOTOR', label: 'MOTOR', kind: 'Coil' },
   { key: 'NOZZLE', label: 'NOZZLE', kind: 'Coil' },
+  { key: 'MOTOR_MAINTENANCE', label: 'MOTOR_MAINTENANCE', kind: 'Coil' },
+  { key: 'NOZZLE_MAINTENANCE', label: 'NOZZLE_MAINTENANCE', kind: 'Coil' },
   { key: 'LEVEL', label: 'LEVEL', kind: 'Discrete Input' },
   { key: 'CONTACT', label: 'CONTACT', kind: 'Discrete Input' },
 ];
@@ -21,8 +23,8 @@ export function Hmi({ state, connected, sendCommand }) {
     <div className="hmi">
       {tamperWarning && (
         <div className="hmi__warning" role="alert">
-          ⚠ Unusually frequent RUN writes detected — a Stop command may be
-          getting overridden by another client.
+          ⚠ Unusually frequent RUN writes detected — RUN may be under
+          automated control from another client, not just this HMI.
         </div>
       )}
 

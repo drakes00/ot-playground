@@ -17,6 +17,9 @@
  *   - ...but reverts back to the state machine's own value within one
  *     scan tick (~100ms) — the key ARCHITECTURE.md §6.1 behavior.
  *   - RUN itself, once written, is NOT reverted by the scan loop.
+ *   - Maintenance mode (ARCHITECTURE.md §6.4): forcing NOZZLE_MAINTENANCE=1
+ *     (coil 4) then NOZZLE=1 (coil 2) makes the forced NOZZLE value stick
+ *     across scans instead of reverting, unlike the MOTOR check above.
  *
  * Note (Week 3): CONTACT/LEVEL are now driven by the World Simulation
  * (worldSim.js) instead of always reading false — but this script still
@@ -75,6 +78,19 @@ async function main() {
   const discreteInputs = await client.readDiscreteInputs(0, 2);
   check('LEVEL is false (never set — no bottle)', discreteInputs.data[0], false);
   check('CONTACT is false (never set — no bottle)', discreteInputs.data[1], false);
+
+  console.log('\nForcing NOZZLE_MAINTENANCE=1 (coil 4), then NOZZLE=1 (coil 2)...');
+  await client.writeCoil(4, true);
+  await client.writeCoil(2, true);
+  await sleep(SCAN_INTERVAL_MS * 2); // let a couple of scans happen
+  coils = await client.readCoils(2, 1);
+  check('NOZZLE stays forced on under maintenance mode, past one scan (§6.4)', coils.data[0], true);
+
+  console.log('\nClearing NOZZLE_MAINTENANCE=0 (coil 4)...');
+  await client.writeCoil(4, false);
+  await sleep(SCAN_INTERVAL_MS * 2);
+  coils = await client.readCoils(2, 1);
+  check('NOZZLE reverts to the state machine\'s own value once maintenance mode is cleared', coils.data[0], false);
 
   console.log('\nResetting RUN=0 before exit...');
   await client.writeCoil(0, false);

@@ -51,14 +51,153 @@ test('filling: NOZZLE raises fillLevel until LEVEL trips at BOTTLE_CAPACITY', ()
   assert.equal(world.getSensors().CONTACT, true);
   assert.equal(world.getSensors().LEVEL, false);
 
-  const ticksToFill = WORLD.BOTTLE_CAPACITY / WORLD.FILL_RATE;
-  for (let i = 0; i < ticksToFill - 1; i++) {
+  let ticks = 0;
+  while (!world.getSensors().LEVEL) {
     world.advance({ MOTOR: false, NOZZLE: true });
-    assert.equal(world.getSensors().LEVEL, false, `not full yet (tick ${i})`);
+    ticks += 1;
   }
-  world.advance({ MOTOR: false, NOZZLE: true });
   assert.equal(world.getSensors().LEVEL, true, 'bottle is now full');
-  assert.equal(world.bottles[0].fillLevel, WORLD.BOTTLE_CAPACITY, 'fillLevel clamps at capacity, does not overshoot');
+  assert.equal(
+    world.bottles[0].fillLevel,
+    ticks * WORLD.FILL_RATE,
+    'fillLevel advances by FILL_RATE per tick while NOZZLE holds',
+  );
+});
+
+// ARCHITECTURE.md §6.4: fillLevel is deliberately no longer capped at
+// BOTTLE_CAPACITY. Under ordinary control-loop operation this is inert
+// (the state machine already turns NOZZLE off the instant LEVEL trips), but
+// it's what lets a NOZZLE_MAINTENANCE-forced NOZZLE genuinely overflow a
+// bottle instead of silently topping out — see softPlc.test.js's
+// maintenance-mode tests for the forcing side of this.
+test('overflow: fillLevel keeps climbing past BOTTLE_CAPACITY if NOZZLE keeps firing once full (§6.4)', () => {
+  const world = new WorldSim();
+  world.bottles.push({ position: WORLD.STATION_POSITION, fillLevel: WORLD.BOTTLE_CAPACITY });
+  assert.equal(world.getSensors().LEVEL, true, 'already full');
+
+  world.advance({ MOTOR: false, NOZZLE: true });
+  assert.equal(
+    world.bottles[0].fillLevel,
+    WORLD.BOTTLE_CAPACITY + WORLD.FILL_RATE,
+    'fillLevel is not clamped — this is the actual overflow the maintenance-mode attack produces',
+  );
+});
+
+// §6.4 addendum (2026-10-01, Mai's feedback: a puddle that visually
+// travels with a departing overflowing bottle looked odd never losing
+// any volume as it moved — "レーンが動いた時にボトルによって水もある程度
+// 動くはずなのに水の量が減っていない"). An overflowing bottle sloshes
+// off some of its excess as it's actually moved, down to (never below)
+// its own real capacity.
+test('overflow drain: an overflowing bottle loses excess fillLevel as MOTOR actually moves it, floored at BOTTLE_CAPACITY', () => {
+  const world = new WorldSim();
+  world.bottles.push({ position: 10, fillLevel: WORLD.BOTTLE_CAPACITY + 37 });
+
+  world.advance({ MOTOR: true, NOZZLE: false });
+  assert.equal(
+    world.bottles[0].fillLevel,
+    WORLD.BOTTLE_CAPACITY + 37 - WORLD.OVERFLOW_DRAIN_RATE,
+    'excess drains by OVERFLOW_DRAIN_RATE for one tick of actual movement',
+  );
+
+  for (let i = 0; i < 20; i++) world.advance({ MOTOR: true, NOZZLE: false });
+  assert.equal(
+    world.bottles[0].fillLevel,
+    WORLD.BOTTLE_CAPACITY,
+    'drains down to, never below, the bottle\'s own real capacity',
+  );
+});
+
+test('overflow drain: does not drain at all while MOTOR is off, even though the bottle is overflowing', () => {
+  const world = new WorldSim();
+  const fillLevel = WORLD.BOTTLE_CAPACITY + 50;
+  world.bottles.push({ position: 10, fillLevel });
+
+  for (let i = 0; i < 10; i++) world.advance({ MOTOR: false, NOZZLE: false });
+  assert.equal(
+    world.bottles[0].fillLevel,
+    fillLevel,
+    'a motionless bottle never loses any of its overflow — draining only happens as it is actually moved',
+  );
+});
+
+test('overflow drain: never touches a bottle that is at or under capacity', () => {
+  const world = new WorldSim();
+  world.bottles.push({ position: 10, fillLevel: WORLD.BOTTLE_CAPACITY });
+
+  world.advance({ MOTOR: true, NOZZLE: false });
+  assert.equal(
+    world.bottles[0].fillLevel,
+    WORLD.BOTTLE_CAPACITY,
+    'nothing to drain below capacity — this is the bottle\'s legitimately-held contents, not spilled excess',
+  );
+});
+
+// ARCHITECTURE.md §6.4 addendum: a NOZZLE_MAINTENANCE-forced NOZZLE with
+// no bottle at the station doesn't just silently do nothing — it sprays
+// onto the floor instead, tracked as a floor puddle (not per-bottle,
+// since there's no bottle to attach it to).
+test('floor spill: NOZZLE forced on with no bottle at the station accumulates a floor puddle instead of doing nothing', () => {
+  const world = new WorldSim();
+  assert.deepEqual(world.getState().floorPuddles, [], 'starts dry');
+  assert.equal(world.getSensors().CONTACT, false, 'no bottle at the station');
+
+  world.advance({ MOTOR: false, NOZZLE: true });
+  world.advance({ MOTOR: false, NOZZLE: true });
+  const puddles = world.getState().floorPuddles;
+  assert.equal(puddles.length, 1, 'one puddle, sitting at the station the whole time (MOTOR off)');
+  assert.equal(puddles[0].position, WORLD.STATION_POSITION);
+  assert.equal(puddles[0].amount, WORLD.FILL_RATE * 2, 'accumulates by FILL_RATE per tick, same as a bottle would');
+});
+
+test('floor spill does not accumulate once a bottle is present to catch the water', () => {
+  const world = new WorldSim();
+  world.advance({ MOTOR: false, NOZZLE: true }); // sprays onto the empty floor first
+  const puddleBefore = world.getState().floorPuddles[0].amount;
+  assert.ok(puddleBefore > 0);
+
+  world.bottles.push({ position: WORLD.STATION_POSITION, fillLevel: 0 });
+  world.advance({ MOTOR: false, NOZZLE: true });
+  assert.equal(world.getState().floorPuddles[0].amount, puddleBefore, 'the existing puddle is unchanged once a bottle is catching the water instead');
+  assert.equal(world.bottles[0].fillLevel, WORLD.FILL_RATE, 'the water goes into the bottle now, not the floor');
+});
+
+// §6.4 addendum (2026-10-01, Mai's feedback: a floor puddle staying fixed
+// at the station forever, even while MOTOR was actually running, didn't
+// match how the bottle-side puddle already travels with the belt — "水が
+// ずっと定位置に固定されてるのがよくわからない"). A floor puddle sits on
+// the belt itself, so it rides along exactly like a bottle does.
+test('floor puddle travel: an existing floor puddle moves with the belt while MOTOR is on, same as a bottle would', () => {
+  const world = new WorldSim();
+  world.advance({ MOTOR: false, NOZZLE: true }); // creates a puddle at the station
+  assert.equal(world.getState().floorPuddles[0].position, WORLD.STATION_POSITION);
+
+  world.advance({ MOTOR: true, NOZZLE: false });
+  assert.equal(
+    world.getState().floorPuddles[0].position,
+    WORLD.STATION_POSITION + WORLD.CONVEYOR_SPEED,
+    'moved by CONVEYOR_SPEED for one tick of MOTOR, exactly like a bottle',
+  );
+});
+
+test('floor puddle travel: a fresh spray after the existing puddle has already moved on starts a new puddle at the station, rather than reaching back into the old one', () => {
+  const world = new WorldSim();
+  world.advance({ MOTOR: false, NOZZLE: true }); // first puddle, at the station
+  world.advance({ MOTOR: true, NOZZLE: false }); // carries it away from the station
+
+  world.advance({ MOTOR: false, NOZZLE: true }); // sprays again, with nothing now at the station
+  const puddles = world.getState().floorPuddles;
+  assert.equal(puddles.length, 2, 'the old, moved-on puddle and a brand new one at the station');
+  assert.equal(puddles[1].position, WORLD.STATION_POSITION);
+  assert.equal(puddles[1].amount, WORLD.FILL_RATE);
+});
+
+test('floor puddle travel: is discharged once it exits the end of the conveyor, same as a bottle', () => {
+  const world = new WorldSim();
+  world.floorPuddles.push({ position: WORLD.CONVEYOR_LENGTH - 1, amount: 50 });
+
+  world.advance({ MOTOR: true, NOZZLE: false });
+  assert.deepEqual(world.getState().floorPuddles, [], 'moved past CONVEYOR_LENGTH and discharged');
 });
 
 test('a full bottle leaving the station clears both sensors for the next one', () => {

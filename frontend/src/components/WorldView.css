@@ -11,6 +11,17 @@
   display: block;
 }
 
+.world-view--stale .world-view__scene {
+  opacity: 0.45;
+}
+
+.world-view__stale-notice {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #a53125;
+}
+
 .station-marker {
   stroke: var(--border);
   stroke-width: 2;
@@ -45,6 +56,73 @@
 }
 .bottle-fill {
   fill: #3dd6c1;
+}
+
+.water-drop {
+  fill: #3dd6c1;
+  opacity: 0.85;
+  transform-box: fill-box;
+  transform-origin: center;
+  /* Settled water still gets a little life (Mai's feedback, 2026-09-30:
+     it read as frozen once placed) — a slow, gentle "breathing" pulse,
+     not the falling drip's motion. Each drop's own animation-delay
+     (set inline, spread across the cycle) keeps them from all pulsing in
+     lockstep, which would read as one shape flexing rather than many
+     small puddles of still water. */
+  animation: water-drop-idle 2.4s ease-in-out infinite;
+}
+
+@keyframes water-drop-idle {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0.95;
+  }
+}
+
+.falling-drip {
+  fill: #3dd6c1;
+  opacity: 0.9;
+  transform-box: fill-box;
+  transform-origin: center;
+  /* Duration pinned to the real scan rate (WorldView.jsx's
+     --drip-fall-duration, 2x SCAN_INTERVAL_MS) rather than a made-up
+     number, so the drip's pace is actually tied to how fast water is
+     really arriving (Mai's feedback, 2026-09-30). */
+  animation: drip-fall-bottle var(--drip-fall-duration, 0.2s) linear infinite;
+}
+.falling-drip--short {
+  animation-name: drip-fall-floor;
+}
+
+@keyframes drip-fall-bottle {
+  0% {
+    transform: translateY(0);
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(48px);
+    opacity: 0;
+  }
+}
+@keyframes drip-fall-floor {
+  0% {
+    transform: translateY(0);
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(38px);
+    opacity: 0;
+  }
 }
 
 .lamp {

@@ -17,7 +17,7 @@ function App() {
         </div>
       </header>
       <main>
-        <WorldView state={state} />
+        <WorldView state={state} connected={connected} />
         <Hmi state={state} connected={connected} sendCommand={sendCommand} />
       </main>
     </div>

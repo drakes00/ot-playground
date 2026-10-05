@@ -1,7 +1,13 @@
 'use strict';
 
 const EventEmitter = require('events');
-const { SCAN_INTERVAL_MS, COILS, DISCRETE_INPUTS, TAMPER_DETECTION } = require('./registers');
+const {
+  SCAN_INTERVAL_MS,
+  COILS,
+  MAINTAINABLE_COILS,
+  DISCRETE_INPUTS,
+  TAMPER_DETECTION,
+} = require('./registers');
 
 /**
  * Soft-PLC: owns the register store and the control-logic state machine.
@@ -35,11 +41,14 @@ class SoftPlc extends EventEmitter {
   constructor({ scanIntervalMs = SCAN_INTERVAL_MS } = {}) {
     super();
     this.scanIntervalMs = scanIntervalMs;
-    // Startup state: STOPPED-state values (ARCHITECTURE.md §6.1).
+    // Startup state: STOPPED-state values (ARCHITECTURE.md §6.1), plus
+    // both maintenance-mode overrides off (§6.4).
     this.registers = {
       RUN: false,
       MOTOR: false,
       NOZZLE: false,
+      MOTOR_MAINTENANCE: false,
+      NOZZLE_MAINTENANCE: false,
       LEVEL: false,
       CONTACT: false,
     };
@@ -97,8 +106,12 @@ class SoftPlc extends EventEmitter {
   tick() {
     const { RUN, CONTACT, LEVEL } = this.registers;
     const { MOTOR, NOZZLE, state } = computeOutputs({ RUN, CONTACT, LEVEL });
-    this.registers.MOTOR = MOTOR;
-    this.registers.NOZZLE = NOZZLE;
+    // Re-assert each computed output unless its maintenance-mode Coil is
+    // set (ARCHITECTURE.md §6.4) — in that case leave whatever was last
+    // written to it (via setCoil, e.g. by an attack script) alone this
+    // scan, instead of overwriting it with the state machine's value.
+    if (!this.registers[MAINTAINABLE_COILS.MOTOR]) this.registers.MOTOR = MOTOR;
+    if (!this.registers[MAINTAINABLE_COILS.NOZZLE]) this.registers.NOZZLE = NOZZLE;
 
     // Roll this tick's RUN-write count into the window, then re-derive the
     // warning from the window's sum — so it both trips *and* clears within
