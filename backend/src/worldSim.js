@@ -43,25 +43,20 @@ class WorldSim {
     this.floorPuddles = [];
   }
 
-  _bottleAtStation() {
+  _isAtStation(position) {
     const half = WORLD.CONVEYOR_SPEED / 2;
-    return this.bottles.find(
-      (b) =>
-        b.position >= WORLD.STATION_POSITION - half &&
-        b.position <= WORLD.STATION_POSITION + half,
-    );
+    return position >= WORLD.STATION_POSITION - half && position <= WORLD.STATION_POSITION + half;
   }
 
-  // Same station-window check as _bottleAtStation(), for whichever floor
-  // puddle (if any) currently sits under the nozzle — that's the one a
-  // fresh spray should keep adding to, rather than starting a new one.
+  _bottleAtStation() {
+    return this.bottles.find((b) => this._isAtStation(b.position));
+  }
+
+  // Whichever floor puddle (if any) currently sits under the nozzle —
+  // that's the one a fresh spray should keep adding to, rather than
+  // starting a new one.
   _floorPuddleAtStation() {
-    const half = WORLD.CONVEYOR_SPEED / 2;
-    return this.floorPuddles.find(
-      (p) =>
-        p.position >= WORLD.STATION_POSITION - half &&
-        p.position <= WORLD.STATION_POSITION + half,
-    );
+    return this.floorPuddles.find((p) => this._isAtStation(p.position));
   }
 
   // Sensor readings derived from the CURRENT bottle state — call this
@@ -87,15 +82,18 @@ class WorldSim {
   // just computed this tick (server.js passes plc's fresh MOTOR/NOZZLE
   // straight from its 'tick' event — see class doc above).
   //
-  // Assumes MOTOR and NOZZLE are never both true in the same call —
-  // true by construction of softPlc.js's computeOutputs() (every state
-  // sets at most one of them), not enforced here. If that ever changes,
-  // this needs re-checking: the move step runs before the fill step, so
-  // a bottle could leave the station's sensor window in the same call
-  // where NOZZLE also fires, and whichever bottle _bottleAtStation()
-  // finds afterward — not necessarily the one that was there when the
-  // scan started — is the one that gets filled.
+  // MOTOR and NOZZLE can both be true in the same call: computeOutputs()
+  // alone never produces that combination, but MOTOR_MAINTENANCE and
+  // NOZZLE_MAINTENANCE (§6.4) are independent Coils, so an external force
+  // can set both at once. The move step below runs before the fill step,
+  // so without snapshotting who's at the station BEFORE that move, the
+  // fill could land on whichever bottle/puddle _bottleAtStation() finds
+  // AFTER it — not necessarily the one actually there when this scan
+  // started.
   advance({ MOTOR, NOZZLE }) {
+    const bottleAtScanStart = NOZZLE ? this._bottleAtStation() : null;
+    const puddleAtScanStart = NOZZLE && !bottleAtScanStart ? this._floorPuddleAtStation() : null;
+
     if (MOTOR) {
       for (const b of this.bottles) {
         b.position += WORLD.CONVEYOR_SPEED;
@@ -126,25 +124,25 @@ class WorldSim {
       }
     }
     if (NOZZLE) {
-      const bottle = this._bottleAtStation();
       // Deliberately uncapped (ARCHITECTURE.md §6.4): under ordinary
       // control-loop operation the state machine turns NOZZLE off the
       // instant LEVEL trips, so fillLevel never actually reaches this
       // path past BOTTLE_CAPACITY — it's only under a NOZZLE_MAINTENANCE
       // force (softPlc.js's tick() no longer re-asserting NOZZLE=false)
       // that it keeps climbing, which is exactly the overflow this models.
-      if (bottle) {
-        bottle.fillLevel += WORLD.FILL_RATE;
+      if (bottleAtScanStart) {
+        bottleAtScanStart.fillLevel += WORLD.FILL_RATE;
       } else {
         // No bottle to catch it — sprays onto the floor instead. Only
         // reachable under a NOZZLE_MAINTENANCE force (§6.4): normal
         // operation never has NOZZLE on without CONTACT also true, since
         // the state machine's FILLING state requires CONTACT. Adds to
-        // whichever floor puddle (if any) is currently AT the station —
-        // not just the most recent one — since MOTOR may have already
-        // carried an earlier puddle away from the station by now, in
-        // which case this spray lands on fresh belt and starts a new one.
-        let puddle = this._floorPuddleAtStation();
+        // whichever floor puddle (if any) was already AT the station at
+        // scan start — not just the most recent one — since MOTOR may
+        // have already carried an earlier puddle away from the station by
+        // now, in which case this spray lands on fresh belt and starts a
+        // new one.
+        let puddle = puddleAtScanStart;
         if (!puddle) {
           puddle = { position: WORLD.STATION_POSITION, amount: 0 };
           this.floorPuddles.push(puddle);

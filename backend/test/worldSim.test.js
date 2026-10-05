@@ -83,6 +83,31 @@ test('overflow: fillLevel keeps climbing past BOTTLE_CAPACITY if NOZZLE keeps fi
   );
 });
 
+// Code-review finding, 2026-10-05: MOTOR_MAINTENANCE and NOZZLE_MAINTENANCE
+// (§6.4) are independent Coils, so an external force can set MOTOR and
+// NOZZLE both true in the same advance() call even though computeOutputs()
+// alone never does. advance() used to (re-)query _bottleAtStation() AFTER
+// the move step for the fill step too, so a bottle leaving the station in
+// the same tick that a different bottle moved into it would misdirect the
+// fill onto the wrong bottle.
+test('advance() with MOTOR and NOZZLE both forced fills the bottle at the station BEFORE this tick\'s move, not whichever one ends up there after', () => {
+  const world = new WorldSim();
+  const half = WORLD.CONVEYOR_SPEED / 2;
+  const leaving = { position: WORLD.STATION_POSITION, fillLevel: 10 };
+  const arriving = { position: WORLD.STATION_POSITION - WORLD.CONVEYOR_SPEED, fillLevel: 0 };
+  world.bottles.push(leaving, arriving);
+  assert.ok(
+    arriving.position < WORLD.STATION_POSITION - half,
+    'sanity check: arriving bottle must not already be in the station window before the move',
+  );
+
+  world.advance({ MOTOR: true, NOZZLE: true });
+
+  assert.equal(leaving.fillLevel, 10 + WORLD.FILL_RATE, 'the bottle actually at the station when the scan started gets filled');
+  assert.equal(arriving.fillLevel, 0, 'the bottle that only arrives at the station after this tick\'s move gets nothing this scan');
+  assert.equal(leaving.position, WORLD.STATION_POSITION + WORLD.CONVEYOR_SPEED, 'and it still physically moved, same as any other tick with MOTOR on');
+});
+
 // §6.4 addendum (2026-10-01, Mai's feedback: a puddle that visually
 // travels with a departing overflowing bottle looked odd never losing
 // any volume as it moved — "レーンが動いた時にボトルによって水もある程度
