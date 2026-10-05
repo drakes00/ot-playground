@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { WorldSim } = require('../src/worldSim');
+const { SoftPlc } = require('../src/softPlc');
 const { WORLD } = require('../src/registers');
 
 test('starts empty, with no bottle at the station', () => {
@@ -248,4 +249,52 @@ test('with MOTOR off, a bottle never moves even across many ticks', () => {
     world.advance({ MOTOR: false, NOZZLE: false });
   }
   assert.equal(world.bottles[0].position, 20, 'position unchanged with MOTOR off');
+});
+
+// attacks/force_maintenance_underfill.py's claim, verified end-to-end:
+// forcing MOTOR via MOTOR_MAINTENANCE (§6.4) drags every bottle out of
+// the station before it can actually fill, instead of the state
+// machine's normal MOTOR=false-while-FILLING behavior holding it still.
+// Drives SoftPlc and WorldSim together the same way server.js's own
+// 'tick' handler wires them (world.advance() with the PLC's just-computed
+// MOTOR/NOZZLE, then feed world.getSensors() back in as CONTACT/LEVEL for
+// the next scan) — NOZZLE isn't forced here, it's the real state
+// machine's output, same as the attack script leaves it.
+test('attack: forcing MOTOR via MOTOR_MAINTENANCE drags every bottle out before it can finish filling (§6.4)', () => {
+  const plc = new SoftPlc();
+  const world = new WorldSim();
+  plc.setCoil('RUN', true); // the attack never touches RUN — the line looks ordinary
+
+  function oneTick() {
+    plc.setCoil('MOTOR_MAINTENANCE', true); // re-asserted every tick, same as the attack script's loop
+    plc.setCoil('MOTOR', true);
+    plc.tick();
+    const { MOTOR, NOZZLE } = plc.getState();
+    world.advance({ MOTOR, NOZZLE });
+    const sensors = world.getSensors();
+    plc.setDiscreteInput('CONTACT', sensors.CONTACT);
+    plc.setDiscreteInput('LEVEL', sensors.LEVEL);
+  }
+
+  let everTripped = false;
+  const ticksForFiveBottles = WORLD.SPAWN_INTERVAL_TICKS * 5 + 30; // comfortably past 5 bottles' worth of travel
+  for (let i = 0; i < ticksForFiveBottles; i++) {
+    oneTick();
+    if (plc.getState().LEVEL) everTripped = true;
+  }
+
+  assert.equal(everTripped, false, 'LEVEL never trips — no bottle is ever held still long enough to actually finish filling');
+  // Only bottles that have actually passed the station window are
+  // relevant here — one still approaching it legitimately still reads
+  // fillLevel: 0, same as under normal operation.
+  const pastStation = world.getState().bottles.filter(
+    (b) => b.position >= WORLD.STATION_POSITION + WORLD.CONVEYOR_SPEED,
+  );
+  assert.ok(pastStation.length > 0, 'sanity check: at least one bottle made it past the station in this many ticks');
+  for (const b of pastStation) {
+    assert.ok(
+      b.fillLevel > 0 && b.fillLevel < WORLD.BOTTLE_CAPACITY,
+      `every bottle that has passed the station picked up some water but never a full load (got ${b.fillLevel})`,
+    );
+  }
 });

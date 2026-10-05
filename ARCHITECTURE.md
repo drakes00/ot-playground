@@ -693,6 +693,61 @@ Stuxnet's abuse of a real PLC's force-I/O mode as the reference case.
   confirming strictly more distinct rows exist at an extreme overflow
   amount than at a moderate one — directly exercising the "never stops
   growing" property rather than just its absence of a specific old bug.
+- **A lone puddle's spread stays local, 2026-10-05:** `laneBounds()`
+  defaults `minX`/`maxX` to the conveyor's own far edges when there's no
+  real neighboring bottle on a side, and the boxed-in row-stacking above
+  used that directly — so a large enough amount with no actual neighbor
+  spread evenly across the ENTIRE conveyor, including right next to
+  totally unrelated bottles several spawn-intervals away (found live,
+  screenshot-verified by Mai: belt stopped, one bottle actually
+  overflowing). `laneDrops()` now also clamps to a fixed
+  `LOCAL_SPREAD_HALF_WIDTH` (90px, the same scale bottles normally spawn
+  apart) centered on the puddle's own position, taking whichever bound is
+  tighter — a real close neighbor still squeezes it correctly, but an
+  absent one no longer lets it sprawl across the belt. The "never stop
+  growing" row-stacking above is unaffected: it still keeps adding rows
+  for any amount, just within this bounded width.
+- **`MOTOR_MAINTENANCE`'s own attack, 2026-10-05 — underfilling, not
+  overfilling:** symmetric to the `NOZZLE_MAINTENANCE` overflow attack
+  above, but for product *quality* rather than quantity, and a closer
+  real-world match to Stuxnet than the overflow attack is: Stuxnet didn't
+  just flip an actuator, it manipulated Natanz's centrifuge rotor speed
+  to degrade the *grade* of the uranium actually produced, while
+  replaying 21 seconds of recorded normal sensor values back to operators
+  so nothing looked wrong ("To Kill a Centrifuge",
+  cyber-peace.org/wp-content/uploads/2013/06/To-kill-a-centrifuge.pdf).
+  `attacks/force_maintenance_underfill.py` reproduces that shape here:
+  engages `MOTOR_MAINTENANCE` and continuously forces `MOTOR=1`,
+  overriding the state machine's normal MOTOR=false-while-`FILLING`
+  behavior that holds a bottle still long enough to fill. Doesn't touch
+  `RUN` directly — but `MOTOR_MAINTENANCE` means `RUN` loses all effect
+  on `MOTOR` for as long as this runs: `RUN` itself still reads
+  correctly, but an operator's Stop button silently stops doing anything
+  to the belt (Mai, testing live, 2026-10-05 — confirmed against
+  `softPlc.js`'s `tick()`: `MOTOR_MAINTENANCE` skips its re-assert line
+  unconditionally, so a freshly-computed `MOTOR: false` from `RUN=0` is
+  never applied). Not perfectly stealthy, then — an operator who actually
+  presses Stop and watches the belt would notice — but `RUN`/the HMI's
+  own displayed state never lies, and the degraded product is the
+  primary, harder-to-notice effect. The station's sensor window
+  (`worldSim.js`'s
+  `_bottleAtStation()`) is exactly one `CONVEYOR_SPEED` step wide (§3.2),
+  so under this attack every bottle gets dragged out after exactly one
+  scan's `FILL_RATE` — `LEVEL` never trips once, no matter how many
+  bottles pass through. This is also the first attack to actually reach
+  the MOTOR-and-NOZZLE-both-true case the physics engine's `advance()`
+  previously only guarded against in a comment (fixed 2026-10-05, found
+  by code review of the `NOZZLE_MAINTENANCE` overflow work before this
+  attack existed): `computeOutputs()` alone never sets both true in the
+  same tick, but independently forcing `MOTOR_MAINTENANCE` while the
+  state machine's own `FILLING` state sets `NOZZLE=1` does exactly that.
+  `advance()` now snapshots which bottle is at the station *before* the
+  move step runs, so the fill always lands on the right one even as it's
+  simultaneously being dragged away. Verified end-to-end (not just
+  predicted): `backend/test/worldSim.test.js` drives `SoftPlc` and
+  `WorldSim` together the same way `server.js` wires them and confirms
+  `LEVEL` never trips across many simulated bottles, each picking up some
+  water but never a full load.
 
 ## 7. Deployment (Docker)
 
