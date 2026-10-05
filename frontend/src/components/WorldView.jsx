@@ -322,6 +322,27 @@ function stableLaneDrops(cache, amount, centerX, bounds) {
   return cache.relDrops.map((d) => ({ cx: centerX + d.dx, dy: d.dy, r: d.r }));
 }
 
+// One lane of water-drop circles, or nothing if there's nothing to show —
+// shared by both the per-bottle overflow puddle and the floor puddle
+// rendering below, which otherwise differ only in how `drops` is computed.
+function LaneDrops({ drops }) {
+  if (drops.length === 0) return null;
+  return (
+    <g className="lane-puddle">
+      {drops.map((drop, di) => (
+        <circle
+          key={di}
+          cx={drop.cx}
+          cy={PUDDLE_BASE_Y + drop.dy}
+          r={drop.r}
+          className="water-drop"
+          style={{ animationDelay: `${(di % 6) * 0.35}s` }}
+        />
+      ))}
+    </g>
+  );
+}
+
 export function WorldView({ state, connected = true }) {
   const stationX = toX(STATION_POSITION);
   // One cache PER floor puddle, keyed by its index in `floorPuddles` —
@@ -490,20 +511,7 @@ export function WorldView({ state, connected = true }) {
             : [];
           return (
             <g key={i}>
-              {overflowing && (
-                <g className="lane-puddle">
-                  {bottleDrops.map((drop, di) => (
-                    <circle
-                      key={di}
-                      cx={drop.cx}
-                      cy={PUDDLE_BASE_Y + drop.dy}
-                      r={drop.r}
-                      className="water-drop"
-                      style={{ animationDelay: `${(di % 6) * 0.35}s` }}
-                    />
-                  ))}
-                </g>
-              )}
+              {overflowing && <LaneDrops drops={bottleDrops} />}
               <rect
                 x={x}
                 y={y}
@@ -555,20 +563,7 @@ export function WorldView({ state, connected = true }) {
             centerX,
             bounds,
           );
-          return drops.length > 0 ? (
-            <g className="lane-puddle" key={i}>
-              {drops.map((drop, di) => (
-                <circle
-                  key={di}
-                  cx={drop.cx}
-                  cy={PUDDLE_BASE_Y + drop.dy}
-                  r={drop.r}
-                  className="water-drop"
-                  style={{ animationDelay: `${(di % 6) * 0.35}s` }}
-                />
-              ))}
-            </g>
-          ) : null;
+          return <LaneDrops key={i} drops={drops} />;
         })}
         {state?.NOZZLE && !bottleAtStation && (
           // No bottle mouth to fall from here — falls from the nozzle
