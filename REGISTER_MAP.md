@@ -66,9 +66,10 @@ recomputes `MOTOR`/`NOZZLE` from that table — from scratch, unconditionally.
   recomputing that specific output entirely, so whatever you write to
   `MOTOR`/`NOZZLE` next genuinely sticks instead of self-healing. This
   is the real point of leverage for a lasting physical effect — e.g.
-  holding `NOZZLE` on past a full bottle for a genuine overflow, or
-  holding `MOTOR` on through the `FILLING` state so bottles never sit
-  still long enough to actually fill. Two-step write, every time:
+  holding `NOZZLE` on past a full bottle for a genuine overflow, holding
+  `MOTOR` on through the `FILLING` state so bottles never sit still long
+  enough to actually fill, or holding `MOTOR` off so a full bottle is
+  never moved away at all. Two-step write, every time:
   `_MAINTENANCE` Coil first, then the Coil you actually want to hold.
 - **Writing `LEVEL`/`CONTACT` is not a thing** — there's no Modbus
   operation for it. If you've seen a *sensor-spoofing* attack against
@@ -82,6 +83,7 @@ recomputes `MOTOR`/`NOZZLE` from that table — from scratch, unconditionally.
 `attacks/` in this repo has several working Python scripts built on the
 table above — `stop_all.py`, `deny_stop.py`, `force_coil_lie.py`,
 `disrupt_spawn.py`, `force_maintenance_overflow.py`,
-`force_maintenance_underfill.py`, and the read-only `recon.py` — see
-`attacks/README.md`. Not required reading: everything on this page is
-enough to write your own, in any language, from scratch.
+`force_maintenance_underfill.py`, `force_maintenance_freeze.py`, and the
+read-only `recon.py` — see `attacks/README.md`. Not required reading:
+everything on this page is enough to write your own, in any language,
+from scratch.
