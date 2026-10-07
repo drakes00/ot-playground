@@ -298,3 +298,42 @@ test('attack: forcing MOTOR via MOTOR_MAINTENANCE drags every bottle out before 
     );
   }
 });
+
+// attacks/force_maintenance_freeze.py's claim, verified end-to-end: the
+// mirror image of the underfill attack above — MOTOR_MAINTENANCE forces
+// MOTOR *false* instead of true, so a full bottle that the state machine
+// would otherwise move away (§6: CONTACT && LEVEL -> IDLE -> MOTOR=true)
+// is never moved at all, and the line behind it never gets a chance to
+// feed a replacement (worldSim.js only spawns while MOTOR is on). Same
+// driving pattern as the underfill test: SoftPlc and WorldSim wired
+// together the way server.js's own 'tick' handler does.
+test('attack: forcing MOTOR=false via MOTOR_MAINTENANCE freezes a full bottle at the station forever (§6.4)', () => {
+  const plc = new SoftPlc();
+  const world = new WorldSim();
+  plc.setCoil('RUN', true); // the attack never touches RUN — it still reads exactly as the operator left it
+
+  // Seed a bottle already full and parked at the station, as if it had
+  // just finished filling the instant before the attack engaged.
+  world.bottles.push({ position: WORLD.STATION_POSITION, fillLevel: WORLD.BOTTLE_CAPACITY });
+  plc.setDiscreteInput('CONTACT', true);
+  plc.setDiscreteInput('LEVEL', true);
+
+  function oneTick() {
+    plc.setCoil('MOTOR_MAINTENANCE', true); // re-asserted every tick, same as the attack script's loop
+    plc.setCoil('MOTOR', false);
+    plc.tick();
+    const { MOTOR, NOZZLE } = plc.getState();
+    world.advance({ MOTOR, NOZZLE });
+    const sensors = world.getSensors();
+    plc.setDiscreteInput('CONTACT', sensors.CONTACT);
+    plc.setDiscreteInput('LEVEL', sensors.LEVEL);
+  }
+
+  for (let i = 0; i < WORLD.SPAWN_INTERVAL_TICKS * 5; i++) {
+    oneTick();
+  }
+
+  assert.equal(plc.getState().RUN, true, 'RUN still reads exactly as the operator left it — this attack never writes it');
+  assert.equal(world.bottles.length, 1, 'no new bottle ever spawns behind it — MOTOR never runs, so the line is frozen solid, not just jammed at the station');
+  assert.equal(world.bottles[0].position, WORLD.STATION_POSITION, 'the full bottle is never moved away, no matter how many ticks pass');
+});

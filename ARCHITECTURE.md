@@ -748,6 +748,40 @@ Stuxnet's abuse of a real PLC's force-I/O mode as the reference case.
   `WorldSim` together the same way `server.js` wires them and confirms
   `LEVEL` never trips across many simulated bottles, each picking up some
   water but never a full load.
+- **A third maintenance-mode attack, 2026-10-07 — freeze, an
+  availability failure rather than quantity or quality:** Mai asked what
+  attacks are actually realistic in the field before picking this
+  direction, and settled on TRITON/TRISIS (2017, a Saudi petrochemical
+  plant) as the precedent: that attack targeted a Safety Instrumented
+  System's own automatic corrective reaction (the trip that would
+  otherwise shut the process down once a monitored condition went
+  unsafe), not a process actuator directly.
+  `attacks/force_maintenance_freeze.py` reproduces that shape
+  structurally — not by disabling a safety trip specifically, since this
+  plant doesn't model one, but by disabling the state machine's own
+  routine corrective action instead: engages `MOTOR_MAINTENANCE` and
+  continuously forces `MOTOR=0`, the mirror image of the underfill
+  attack above. A bottle that finishes filling would normally be moved
+  away immediately (§6's `CONTACT && LEVEL` -> `IDLE` -> `MOTOR=true`
+  transition); with the re-assert suspended, it never moves, and
+  `worldSim.js` only spawns a replacement bottle while `MOTOR` is on, so
+  the entire line freezes solid rather than just jamming at the station.
+  Same `RUN`-blindness as the other two maintenance-mode attacks —
+  `RUN` is never written, so it keeps reading exactly as the operator
+  left it, and this attack is therefore completely invisible to
+  `tamperWarning` (§6.2), which only watches `RUN` write-rate. Honesty
+  check, matching the underfill attack's own caveat: this is *not*
+  stealthy the way underfill is — a motionless, full bottle is plainly
+  visible in the frontend's World View. What's hidden is specifically
+  which register would betray it to anything monitoring Modbus traffic
+  alone: none of them do, since `RUN` never moves and
+  `MOTOR_MAINTENANCE` isn't watched by anything. Verified end-to-end
+  (not just predicted): `backend/test/worldSim.test.js` seeds a bottle
+  already full at the station and confirms it never moves and no
+  replacement ever spawns across many simulated ticks, plus a live
+  check against a running server (a real bottle filled normally, then
+  froze in place with `LEVEL`/`CONTACT`/`RUN` all unchanged for 2s of
+  forced ticks, zero new `CONTACT` pulses).
 
 ## 7. Deployment (Docker)
 
