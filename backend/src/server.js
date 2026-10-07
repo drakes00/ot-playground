@@ -40,6 +40,7 @@ const {
   COILS,
   DISCRETE_INPUTS,
   MODBUS_PORT,
+  MODBUS_FALLBACK_PORT,
   MODBUS_SECURITY_PORT,
   WEBSOCKET_PORT,
 } = require("./registers");
@@ -107,18 +108,41 @@ const vector = {
   },
 };
 
-const modbusServer = new ModbusRTU.ServerTCP(vector, {
-  host: "0.0.0.0", // published outside the Docker container — ARCHITECTURE.md §3.3
-  port: MODBUS_PORT,
-  unitID: 1,
-});
+let modbusServer;
 
-modbusServer.on("socketError", (err) => {
-  // A malformed/hostile client disconnecting or sending garbage is
-  // expected here (this is an intentionally attackable target) — log,
-  // don't crash.
-  console.error("[modbus] socket error:", err.message);
-});
+function startModbusServer(port, { isFallback = false } = {}) {
+  modbusServer = new ModbusRTU.ServerTCP(vector, {
+    host: "0.0.0.0", // published outside the Docker container — ARCHITECTURE.md §3.3
+    port,
+    unitID: 1,
+  });
+
+  modbusServer.on("initialized", () => {
+    console.log(`[modbus] Modbus TCP server listening on 0.0.0.0:${port}`);
+  });
+
+  modbusServer.on("socketError", (err) => {
+    // A malformed/hostile client disconnecting or sending garbage is
+    // expected here (this is an intentionally attackable target) — log,
+    // don't crash.
+    console.error("[modbus] socket error:", err.message);
+  });
+
+  modbusServer.on("serverError", (err) => {
+    if (!isFallback && err.code === "EACCES") {
+      console.error(
+        `[modbus] Permission denied binding 0.0.0.0:${port} (ports <=1024 need root on Linux) — ` +
+          `falling back to 0.0.0.0:${MODBUS_FALLBACK_PORT}. Docker (which runs as root) is unaffected; ` +
+          "this only happens running `npm start` directly as a non-root user.",
+      );
+      startModbusServer(MODBUS_FALLBACK_PORT, { isFallback: true });
+      return;
+    }
+    console.error("[modbus] server error:", err.message);
+  });
+}
+
+startModbusServer(MODBUS_PORT);
 
 // --- mbaps: MODBUS/TCP Security (secureModbusServer.js) -----------------
 // Opt-in, additional endpoint — the plain Modbus server above stays
@@ -254,4 +278,3 @@ httpServer.listen(WEBSOCKET_PORT, "0.0.0.0", () => {
     `[http] Frontend + WebSocket server listening on 0.0.0.0:${WEBSOCKET_PORT}`,
   );
 });
-console.log(`[modbus] Modbus TCP server listening on 0.0.0.0:${MODBUS_PORT}`);

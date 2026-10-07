@@ -27,6 +27,11 @@ cd frontend && npm install && npm run dev             # Vite dev server, proxies
 
 Open the frontend dev server's URL (typically `http://localhost:5173`).
 
+On Linux, binding `:502` directly (not via Docker) needs root — ports
+`<=1024` aren't bindable by a regular user. `npm start` falls back to
+`:5020` automatically in that case; watch the `[modbus]` log line for
+which port it actually bound.
+
 **Single Docker image (backend + built frontend):**
 
 ```
@@ -45,6 +50,15 @@ and restarts it by hand. See ARCHITECTURE.md §9 for why this is
 deliberately a process restart, not an in-process
 `uncaughtException`/`unhandledRejection` safety net — the reasoning
 there is on the tick handler in `backend/src/server.js`.
+
+Just trying it out rather than deploying it? `--rm` auto-removes the
+container on exit, which is convenient for a quick local test — but it
+can't be combined with `--restart` (Docker rejects the combination
+outright), so use one or the other, not both:
+
+```
+docker run --rm -p 502:502 -p 3000:3000 virtuaplant-web
+```
 
 **Attack scripts** (against either of the above): see `attacks/README.md`.
 Writing your own instead of using those? See `REGISTER_MAP.md` — the

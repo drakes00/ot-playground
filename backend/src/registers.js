@@ -36,6 +36,13 @@ const DISCRETE_INPUTS = Object.freeze({
 });
 
 const MODBUS_PORT = 502;
+// Fallback for `npm start` run directly on a Linux host as a non-root
+// user: ports <=1024 need root to bind (EACCES otherwise). Docker runs
+// this image as root by default (no USER in the Dockerfile), so :502
+// binds fine there — this only ever matters outside Docker. Unprivileged
+// on every OS, so it never needs sudo/setcap. See server.js's
+// startModbusServer().
+const MODBUS_FALLBACK_PORT = 5020;
 const MODBUS_SECURITY_PORT = 802; // mbaps (MODBUS/TCP Security) IANA-assigned port, secureModbusServer.js
 const WEBSOCKET_PORT = 3000;
 const SCAN_INTERVAL_MS = 100; // 10 Hz, per ARCHITECTURE.md §6.1
@@ -81,6 +88,7 @@ module.exports = {
   MAINTAINABLE_COILS,
   DISCRETE_INPUTS,
   MODBUS_PORT,
+  MODBUS_FALLBACK_PORT,
   MODBUS_SECURITY_PORT,
   WEBSOCKET_PORT,
   SCAN_INTERVAL_MS,
