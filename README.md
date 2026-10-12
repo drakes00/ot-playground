@@ -67,3 +67,7 @@ register map and control logic on their own, no design history.
 ## Layout
 
 See `CLAUDE.md`'s "Repository layout" section.
+
+## Author
+
+Mai Igarashi — [GitHub](https://github.com/m41-o)
