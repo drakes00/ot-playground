@@ -37,6 +37,24 @@ poetry run python3 hmi_client.py [--host 127.0.0.1] [--port 502]
 If the backend logged a fallback to `:5020` (Linux, `npm start` run
 directly rather than via Docker), pass `--port 5020`.
 
+## Tests
+
+`common.py` (the connection helper and register map `hmi_client.py`
+imports) has a unit test suite that doesn't touch GTK at all, so it
+runs without `pygobject`/GTK3 installed:
+
+```
+poetry run pytest
+```
+
+Covers `connect()` against a mocked Modbus client, plus a check that
+`common.py`'s register addresses still match
+`../backend/src/registers.js` (hand-kept in sync; this is what catches
+drift). Not currently wired into CI — unlike `attacks/`, installing
+this directory's real dependency (`pygobject`) needs GTK3's native dev
+libraries, which a CI runner would need extra setup to provide; run the
+suite locally instead.
+
 ## What it does
 
 Mirrors the original `hmi.py`'s status layout and polling loop (1s),
