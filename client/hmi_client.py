@@ -39,11 +39,10 @@ import sys
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk
+from pymodbus.exceptions import ModbusException
 
-from pymodbus.exceptions import ModbusException  # noqa: E402
-
-from common import (  # noqa: E402
+from common import (
     LEVEL,
     MOTOR_MAINTENANCE,
     NOZZLE_MAINTENANCE,

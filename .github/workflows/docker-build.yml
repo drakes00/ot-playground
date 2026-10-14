@@ -40,7 +40,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - run: pip install -r attacks/requirements.txt
+      # attacks/ moved to Poetry (requirements.txt/.venv retired) —
+      # see attacks/pyproject.toml.
+      - run: pip install poetry
+
+      - name: Install attacks/ dependencies
+        working-directory: attacks
+        run: poetry install
 
       # Exercises the real attack surface end-to-end: an external Modbus
       # TCP client (attacks/stop_all.py, unmodified) against the running
@@ -50,15 +56,15 @@ jobs:
       - name: Smoke test stop_all.py against the container's Modbus TCP (:502)
         working-directory: attacks
         run: |
-          python3 - <<'EOF'
+          poetry run python3 - <<'EOF'
           from common import connect, RUN, UNIT_ID
           c = connect()
           c.write_coil(RUN, True, slave=UNIT_ID)
           assert c.read_coils(RUN, count=1, slave=UNIT_ID).bits[0] is True
           c.close()
           EOF
-          timeout -s SIGINT 3 python3 stop_all.py || true
-          python3 - <<'EOF'
+          timeout -s SIGINT 3 poetry run python3 stop_all.py || true
+          poetry run python3 - <<'EOF'
           from common import connect, RUN, UNIT_ID
           c = connect()
           run = c.read_coils(RUN, count=1, slave=UNIT_ID).bits[0]

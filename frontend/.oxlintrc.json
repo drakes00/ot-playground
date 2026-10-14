@@ -1,8 +1,20 @@
 {
+  // react/refs is off: WorldView.jsx's stableLaneDrops() caching
+  // (bottlePuddleCachesRef/floorPuddleCachesRef, a Map keyed by array
+  // index) deliberately mutates ref.current during render — there's no
+  // fixed number of puddles to back with per-item useRef/useMemo calls
+  // (Rules of Hooks forbids calling a hook a variable number of times
+  // inside .map()), so a manual, lazily-initialized ref cache is the
+  // only way to give each dynamically-many overflowing bottle/floor
+  // puddle its own stable, non-thrashing layout. This exact mechanism
+  // went through many rounds of live-tested iteration (see CLAUDE.md's
+  // 2026-09-30 to 2026-10-01 work log entries) to fix a real "puddle
+  // moves and comes back" bug; this isn't an accidental anti-pattern.
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "oxc"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "react/refs": "off"
   }
 }

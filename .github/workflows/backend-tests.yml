@@ -26,8 +26,10 @@ jobs:
           cache-dependency-path: backend/package-lock.json
 
       - run: npm ci
+      - run: npm run lint
 
-      # Only softPlc.test.js (the state-machine unit tests) runs here —
+      # `npm test` runs the automated suite (softPlc/worldSim/
+      # staticServer/secureModbusServer/frontendWorldConstantsSync) —
       # no external network/services needed. manual-modbus-check.js is a
       # separate, manual script that needs a running server and isn't
       # part of this automated suite (see backend/test/manual-modbus-check.js).

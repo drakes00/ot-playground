@@ -6,10 +6,14 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/softPlc.test.js test/worldSim.test.js test/staticServer.test.js test/secureModbusServer.test.js test/frontendWorldConstantsSync.test.js"
+    "test": "node --test test/softPlc.test.js test/worldSim.test.js test/staticServer.test.js test/secureModbusServer.test.js test/frontendWorldConstantsSync.test.js",
+    "lint": "oxlint"
   },
   "dependencies": {
     "modbus-serial": "^8.0.25",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "oxlint": "^1.87.0"
   }
 }
