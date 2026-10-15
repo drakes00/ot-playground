@@ -37,6 +37,22 @@ poetry run python3 hmi_client.py [--host 127.0.0.1] [--port 502]
 If the backend logged a fallback to `:5020` (Linux, `npm start` run
 directly rather than via Docker), pass `--port 5020`.
 
+**Over mbaps instead of plain Modbus:** pass `--secure` to connect to
+`secureModbusServer.js`/`:802` (ARCHITECTURE.md §6.3) with mutual TLS,
+authenticated as Operator, instead of the plain `:502` server (default
+port becomes 802 automatically unless `--port` is also given):
+
+```
+poetry run python3 hmi_client.py --secure [--certs-dir ../backend/certs]
+```
+
+Needs `../backend/certs/generate-certs.sh` run first and the backend
+started with `MODBUS_SECURITY_ENABLED=true` — see the root
+`README.md`'s mbaps section. `--secure` doesn't change which Coils this
+client can write (mbaps authenticates identity, not specific
+registers); it only changes how the connection itself is
+authenticated.
+
 ## Tests
 
 `common.py` (the connection helper and register map `hmi_client.py`
@@ -93,11 +109,10 @@ New, not in the original or in `frontend/src/Hmi.jsx`:
 - **A timestamped audit log** (`operator_actions.log`, also printed to
   stdout) of every write this client makes — which Coil, what value,
   when, and whether it succeeded. Closes the "no record" half of the
-  gap above; the "still unauthenticated" half remains (this prototype
-  doesn't attempt mbaps-style certificate-based role authorization,
-  `secureModbusServer.js`/`:802` — see `ARCHITECTURE.md` §9's "still
-  open" item for what extending that to the maintenance Coils would
-  actually take).
+  gap above; the "still unauthenticated" half is now closed too via
+  `--secure` (mbaps, mutual TLS as Operator — see above), though mbaps
+  authenticates the connection as a whole, not the maintenance Coils
+  specifically.
 - Write failures (e.g. the server drops the connection mid-click) are
   now surfaced in the Connection Status row and logged, instead of
   being silently swallowed.

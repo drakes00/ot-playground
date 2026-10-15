@@ -19,11 +19,15 @@ COPY backend/package.json backend/package-lock.json* ./
 RUN npm install --omit=dev
 
 COPY backend/src ./src
+COPY backend/certs ./certs
 COPY --from=frontend-build /frontend/dist ./public
 
 # Modbus TCP (attack surface, must stay reachable from outside the
 # container — ARCHITECTURE.md §3.3) and backend HTTP/WebSocket, which
-# also now serves the frontend (§7).
-EXPOSE 502 3000
+# also now serves the frontend (§7). 802 is mbaps (ARCHITECTURE.md §6.3)
+# — opt-in, only listens if MODBUS_SECURITY_ENABLED=true and certs/ was
+# populated (certs/generate-certs.sh) before this image was built;
+# EXPOSEd unconditionally since it's just documentation, not a bind.
+EXPOSE 502 3000 802
 
 CMD ["node", "src/server.js"]

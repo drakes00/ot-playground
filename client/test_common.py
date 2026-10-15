@@ -9,6 +9,7 @@ drift here if registers.js changed without this copy following.
 """
 
 import re
+import ssl
 from pathlib import Path
 
 import pytest
@@ -57,9 +58,15 @@ def test_discrete_input_addresses_match_registers_js(registers_js_source):
     assert common.CONTACT == discrete_inputs["CONTACT"]
 
 
+def test_ports_match_registers_js(registers_js_source):
+    assert common.MODBUS_PORT == _extract_const(registers_js_source, "MODBUS_PORT")
+    assert common.MODBUS_SECURITY_PORT == _extract_const(registers_js_source, "MODBUS_SECURITY_PORT")
+
+
 class _FakeClient:
-    """Stand-in for pymodbus's ModbusTcpClient — connect() only, since
-    that's all common.connect() touches."""
+    """Stand-in for pymodbus's ModbusTcpClient/ModbusTlsClient —
+    connect() only, since that's all common.connect()/connect_secure()
+    touch."""
 
     def __init__(self, connect_result=True):
         self._connect_result = connect_result
@@ -81,3 +88,58 @@ def test_connect_exits_on_failure(monkeypatch, capsys):
         common.connect("127.0.0.1", 502)
     assert exc_info.value.code == 1
     assert "Unable to connect" in capsys.readouterr().err
+
+
+class _FakeSSLContext:
+    """Stand-in for ssl.SSLContext — records what connect_secure() does
+    to it without touching real certificate files, same spirit as
+    _FakeClient above."""
+
+    def __init__(self, protocol):
+        self.protocol = protocol
+        self.check_hostname = True
+        self.verify_mode = None
+        self.loaded_ca = None
+        self.loaded_cert_chain = None
+
+    def load_verify_locations(self, cafile):
+        self.loaded_ca = cafile
+
+    def load_cert_chain(self, certfile, keyfile):
+        self.loaded_cert_chain = (certfile, keyfile)
+
+
+def test_connect_secure_builds_mutual_tls_context_and_returns_client_on_success(monkeypatch):
+    monkeypatch.setattr(common.ssl, "SSLContext", _FakeSSLContext)
+
+    fake = _FakeClient(connect_result=True)
+    captured = {}
+
+    def fake_tls_client(host, port, sslctx):
+        captured["host"] = host
+        captured["port"] = port
+        captured["sslctx"] = sslctx
+        return fake
+
+    monkeypatch.setattr(common, "ModbusTlsClient", fake_tls_client)
+    result = common.connect_secure("127.0.0.1", 802, "/certs", role="operator")
+
+    assert result is fake
+    assert captured["host"] == "127.0.0.1"
+    assert captured["port"] == 802
+    ctx = captured["sslctx"]
+    assert ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ctx.check_hostname is False
+    assert ctx.loaded_ca == "/certs/ca.crt"
+    assert ctx.loaded_cert_chain == ("/certs/operator.crt", "/certs/operator.key")
+
+
+def test_connect_secure_exits_on_handshake_failure(monkeypatch, capsys):
+    monkeypatch.setattr(common.ssl, "SSLContext", _FakeSSLContext)
+    fake = _FakeClient(connect_result=False)
+    monkeypatch.setattr(common, "ModbusTlsClient", lambda host, port, sslctx: fake)
+
+    with pytest.raises(SystemExit) as exc_info:
+        common.connect_secure("127.0.0.1", 802, "/certs", role="operator")
+    assert exc_info.value.code == 1
+    assert "mbaps" in capsys.readouterr().err

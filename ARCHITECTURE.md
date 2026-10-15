@@ -802,7 +802,16 @@ the same `http.Server`/port that `ws` upgrades WebSocket connections
 on, so no extra port or process is needed for the frontend.
 
 - Published ports: Modbus TCP on **502**, backend HTTP (serves the
-  frontend) + WebSocket on **3000**.
+  frontend) + WebSocket on **3000**, and mbaps on **802** (§6.3,
+  opt-in — only actually listens with `MODBUS_SECURITY_ENABLED=true`
+  *and* `backend/certs/generate-certs.sh` run **before** `docker build`,
+  since the Dockerfile copies whatever's in `backend/certs/` at build
+  time; see root `README.md`'s Docker section for the full command).
+- The browser (HMI, `frontend/src/Hmi.jsx`) never speaks Modbus at all,
+  secure or plain — it only ever talks WebSocket to this same container
+  (§3.4/§5.2). `:502`/`:802` exist purely for external Modbus clients
+  (the `attacks/` scripts, the `client/` GTK prototype), not for the
+  web UI.
 - Single-container deployment is the current plan; splitting into multiple
   containers (e.g. one per simulated device, mirroring the original's
   five-server topology) is a possible future option but not required.

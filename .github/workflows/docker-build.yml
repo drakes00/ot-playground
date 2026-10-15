@@ -22,11 +22,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Certs must exist BEFORE the build, not before `docker run` — the
+      # Dockerfile COPYs backend/certs/ at build time (2026-10-15 fix: it
+      # didn't before, so mbaps silently never started in any built
+      # image, including the one Puys tested against). Generating them
+      # here is what lets the mbaps smoke test below exercise the same
+      # path a real build does.
+      - name: Generate mbaps certs (backend/certs/generate-certs.sh)
+        run: backend/certs/generate-certs.sh
+
       - name: Build image
         run: docker build -t virtuaplant-web:ci .
 
       - name: Run container
-        run: docker run -d --name vw -p 502:502 -p 3000:3000 virtuaplant-web:ci
+        run: |
+          docker run -d --name vw -p 502:502 -p 3000:3000 -p 802:802 \
+            -e MODBUS_SECURITY_ENABLED=true virtuaplant-web:ci
 
       - name: Wait for HTTP and check the frontend is served
         run: |
@@ -71,6 +82,48 @@ jobs:
           c.close()
           assert run is False, f"expected RUN=False after stop_all.py flood, got {run}"
           print("OK: stop_all.py forced RUN to False")
+          EOF
+
+      # Exercises the mbaps opt-in path end-to-end against the same
+      # container image (ARCHITECTURE.md §6.3): a no-cert client and a
+      # Viewer cert must both fail to write, a real Operator cert must
+      # succeed. This is the exact path that was silently broken before
+      # the 2026-10-15 Dockerfile fix (certs/generate-certs.sh output
+      # never made it into the image, so :802 never started).
+      - name: Smoke test mbaps (:802) against the container
+        working-directory: attacks
+        run: |
+          poetry run python3 - <<'EOF'
+          import ssl
+          from pymodbus.client import ModbusTlsClient
+          from common import RUN, UNIT_ID
+          from mbaps_demo import build_ssl_context
+
+          CERTS = "../backend/certs"
+
+          def attempt(certfile=None, keyfile=None):
+              ctx = build_ssl_context(f"{CERTS}/ca.crt", certfile, keyfile)
+              client = ModbusTlsClient("127.0.0.1", port=802, sslctx=ctx)
+              try:
+                  if not client.connect():
+                      return "handshake-failed"
+                  rr = client.write_coil(RUN, True, slave=UNIT_ID)
+                  return "rejected" if rr.isError() else "accepted"
+              except Exception:  # noqa: BLE001 - any TLS-layer refusal counts as "rejected"
+                  return "handshake-failed"
+              finally:
+                  client.close()
+
+          no_cert = attempt()
+          assert no_cert in ("handshake-failed", "rejected"), f"no-cert client should not write, got {no_cert}"
+
+          viewer = attempt(f"{CERTS}/viewer.crt", f"{CERTS}/viewer.key")
+          assert viewer == "rejected", f"Viewer should be rejected at the Modbus level, got {viewer}"
+
+          operator = attempt(f"{CERTS}/operator.crt", f"{CERTS}/operator.key")
+          assert operator == "accepted", f"Operator write should succeed, got {operator}"
+
+          print("OK: mbaps rejected no-cert/Viewer, accepted Operator")
           EOF
 
       - name: Container logs (debug)

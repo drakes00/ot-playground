@@ -26,10 +26,20 @@ way to clear them was `attacks/reset_maintenance.py` — a raw,
 unauthenticated Modbus write indistinguishable from what an attacker
 could do, not a model of legitimate incident recovery. A confirmation
 dialog plus a timestamped action log (`operator_actions.log`, printed
-to stdout too) gets this prototype a bit closer to that, though it
-still talks to the plain, unauthenticated :502 server — it does not
-attempt the mbaps-style RBAC `secureModbusServer.js` already has on
-:802 (see ARCHITECTURE.md §9's "still open" item).
+to stdout too) gets this prototype a bit closer to that.
+
+**`--secure`** switches this client onto mbaps (ARCHITECTURE.md §6.3,
+`secureModbusServer.js`/:802) instead of the plain, unauthenticated
+:502 server — mutual TLS, authenticated as Operator (see
+`common.connect_secure`). Needs `../backend/certs/generate-certs.sh`
+run first and the backend started with
+`MODBUS_SECURITY_ENABLED=true`; `--certs-dir` points at a different
+certs directory if needed. This doesn't change *what* this client can
+do (mbaps authenticates identity, not the maintenance Coils
+specifically — any Operator-certified client can still write them,
+same as it could write RUN) — it changes *how* the connection itself is
+authenticated, closing the "still unauthenticated" half of the
+audit-log gap described above.
 """
 
 import argparse
@@ -44,11 +54,14 @@ from pymodbus.exceptions import ModbusException
 
 from common import (
     LEVEL,
+    MODBUS_PORT,
+    MODBUS_SECURITY_PORT,
     MOTOR_MAINTENANCE,
     NOZZLE_MAINTENANCE,
     RUN,
     UNIT_ID,
     connect,
+    connect_secure,
 )
 
 LOG_PATH = "operator_actions.log"
@@ -74,7 +87,7 @@ def _log_action(message):
 
 
 class HMIWindow(Gtk.Window):
-    def __init__(self, host, port):
+    def __init__(self, host, port, secure=False, certs_dir="../backend/certs"):
         super().__init__(title="Bottle-filling factory - Operator Client - VirtuaPlant Web")
 
         self.set_margin_start(20)
@@ -84,7 +97,8 @@ class HMIWindow(Gtk.Window):
 
         self.host = host
         self.port = port
-        self.client = connect(host, port)
+        self.secure = secure
+        self.client = connect_secure(host, port, certs_dir) if secure else connect(host, port)
 
         grid = Gtk.Grid()
         grid.set_row_spacing(15)
@@ -173,12 +187,17 @@ class HMIWindow(Gtk.Window):
             buttons=Gtk.ButtonsType.OK_CANCEL,
             text=f"Clear {label}?",
         )
+        transport_note = (
+            f"over mbaps ({self.host}:{self.port}, authenticated as Operator)"
+            if self.secure
+            else f"over the plain, unauthenticated Modbus TCP server "
+            f"({self.host}:{self.port}) — the same access level any "
+            "attacker script has"
+        )
         dialog.format_secondary_text(
-            f"This writes {label} = False over the plain, unauthenticated "
-            f"Modbus TCP server ({self.host}:{self.port}) — the same access "
-            "level any attacker script has. Confirm the override is actually "
-            "safe to lift (e.g. the real-world cause is fixed) before "
-            "proceeding."
+            f"This writes {label} = False {transport_note}. Confirm the "
+            "override is actually safe to lift (e.g. the real-world cause "
+            "is fixed) before proceeding."
         )
         response = dialog.run()
         dialog.destroy()
@@ -220,15 +239,19 @@ class HMIWindow(Gtk.Window):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=502)
+    parser.add_argument("--port", type=int, default=None, help=f"default: {MODBUS_SECURITY_PORT} with --secure, else {MODBUS_PORT}")
+    parser.add_argument("--secure", action="store_true", help="connect over mbaps (mutual TLS, Operator role) instead of plain Modbus")
+    parser.add_argument("--certs-dir", default="../backend/certs", help="only used with --secure")
     args = parser.parse_args(sys.argv[1:])
+
+    port = args.port if args.port is not None else (MODBUS_SECURITY_PORT if args.secure else MODBUS_PORT)
 
     app = Gtk.Application(application_id="org.virtuaplant.web.operatorclient")
 
     def on_activate(app):
-        win = HMIWindow(args.host, args.port)
+        win = HMIWindow(args.host, port, secure=args.secure, certs_dir=args.certs_dir)
         win.set_application(app)
         win.present()
 

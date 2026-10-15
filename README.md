@@ -60,6 +60,26 @@ outright), so use one or the other, not both:
 docker run --rm -p 502:502 -p 3000:3000 virtuaplant-web
 ```
 
+**mbaps (MODBUS/TCP Security, `:802`) — opt-in, not on by default:**
+`secureModbusServer.js` (ARCHITECTURE.md §6.3) only starts if certs
+exist *and* it's turned on. Both certs and the on/off switch are the
+*image build*'s concern, not `docker run`'s — generate the certs
+**before** building, so `docker build` bakes them into the image:
+
+```
+backend/certs/generate-certs.sh   # once; *.key/*.crt are gitignored, not in a fresh clone
+docker build -t virtuaplant-web .
+docker run -d --restart=unless-stopped \
+  -p 502:502 -p 3000:3000 -p 802:802 \
+  -e MODBUS_SECURITY_ENABLED=true \
+  virtuaplant-web
+```
+
+Skip the cert step and `-e`/`-p 802` and the container runs exactly as
+above, just without mbaps — `:802` never opens, logged as a one-line
+`[mbaps]` warning rather than a crash. See `attacks/README.md`'s mbaps
+scripts for how to then test it.
+
 **Attack scripts** (against either of the above): see `attacks/README.md`.
 Writing your own instead of using those? See `REGISTER_MAP.md` — the
 register map and control logic on their own, no design history.
