@@ -1,0 +1,103 @@
+.car {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  padding: 16px;
+}
+
+.car__warning {
+  background: rgba(231, 76, 60, 0.12);
+  color: #a53125;
+  border: 1px solid rgba(231, 76, 60, 0.4);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.car__dials {
+  display: flex;
+  gap: 16px;
+  justify-content: space-around;
+  margin-bottom: 16px;
+}
+
+.gauge {
+  text-align: center;
+  flex: 1;
+}
+.gauge__dial {
+  width: 100%;
+  max-width: 220px;
+}
+.gauge__arc {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.gauge__needle {
+  stroke: #e74c3c;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.gauge__needle--stale {
+  stroke: #9a9a9a;
+}
+.gauge__value {
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.gauge__unit {
+  font-size: 13px;
+  opacity: 0.6;
+}
+.gauge__label {
+  font-size: 13px;
+  opacity: 0.7;
+}
+.gauge__truth {
+  font-size: 12px;
+  opacity: 0.5;
+}
+
+.car__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.car__slider {
+  display: grid;
+  grid-template-columns: 100px 1fr 48px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  font-size: 14px;
+}
+.car__slider-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.car__bus h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+.car__bus th {
+  text-align: left;
+  font-size: 12px;
+  opacity: 0.6;
+  font-weight: 600;
+}
+.car__bus .hmi__table {
+  margin-bottom: 12px;
+}
+.car__note {
+  font-size: 12px;
+  opacity: 0.6;
+  margin: 0;
+}
