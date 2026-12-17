@@ -1,0 +1,94 @@
+# Draft binding file for the car scenario. Nothing reads it yet.
+# See ARCHITECTURE.md in this directory (sections 2 and 4).
+#
+# The DBC (can/car.dbc) defines messages and signals. This file defines
+# everything the DBC does not: timing, interface names, and which tag-store
+# key each signal is read from (transmit side) or written to (receive side).
+#
+# Startup checks (the process refuses to start if one fails):
+#   1. Every signal named below exists in the DBC, in the message and with
+#      the sender node declared there.
+#   2. Every tag-store key has exactly one writer.
+
+[bus]
+bitrate = 125000          # must equal the Baudrate attribute in the DBC
+slice_ms = 5              # real-time length of one bus slice
+interframe_bits = 3
+tx_queue_len = 8          # bounded transmit queue per node, frames
+external_node = "EXTERNAL" # all frames read from vcan0 come from this node
+
+[interfaces]
+input  = "vcan0"          # students send here; internal winners are echoed here too
+mirror = "vcanbus"        # only frames that won arbitration are written here
+
+[dbc]
+path = "can/car.dbc"
+
+[physics]
+rate_hz = 50
+speed_factor = 1.0        # scales vehicle physics only, never the bus clock
+
+[store]
+backend = "memory"
+
+# --- Tag-store key writers -------------------------------------------------
+# Namespaces: sensor.* written by the GUI or by physics (wiring into an ECU),
+# act.* written by an ECU (wiring into physics), phys.* written by physics
+# only, ecu.<node>.rx.* written by the bus layer when that node decodes a
+# frame.
+
+[writers]
+"sensor.pedals.accel_pct"       = "gui"
+"sensor.pedals.brake_pct"       = "gui"
+"sensor.steering.angle_deg"     = "gui"
+"sensor.bcm.ignition_request"   = "gui"
+"sensor.brake.wheel_speed_kph"  = "physics"
+"sensor.engine.rpm"             = "physics"
+"act.engine.torque_nm"          = "ENGINE"
+"act.engine.running"            = "ENGINE"
+"act.brake.pressure_bar"        = "BRAKE"
+"phys.speed_kph"                = "physics"
+"phys.heading_deg"              = "physics"
+"phys.x_m"                      = "physics"
+"phys.y_m"                      = "physics"
+
+# --- Transmit bindings: DBC signal <- tag-store key -----------------------
+
+[[message]]
+name = "PEDALS"
+[message.tx]
+accel_pct = "sensor.pedals.accel_pct"
+brake_pct = "sensor.pedals.brake_pct"
+
+[[message]]
+name = "STEERING"
+[message.tx]
+steering_angle_deg = "sensor.steering.angle_deg"
+
+[[message]]
+name = "WHEEL_SPEED"
+[message.tx]
+vehicle_speed_kph   = "sensor.brake.wheel_speed_kph"
+brake_pressure_bar  = "act.brake.pressure_bar"
+
+[[message]]
+name = "ENGINE_STATUS"
+[message.tx]
+rpm       = "sensor.engine.rpm"
+torque_nm = "act.engine.torque_nm"
+running   = "act.engine.running"
+
+[[message]]
+name = "IGNITION"
+[message.tx]
+ignition_state = "sensor.bcm.ignition_request"
+
+# --- Receive bindings: which ECU decodes which message --------------------
+# Each decoded signal is stored in ecu.<node>.rx.<signal> with the virtual
+# time of the last frame. A message not received within its GenMsgTimeout
+# (DBC) marks the signal stale for that node.
+
+[receive]
+ENGINE = ["PEDALS", "WHEEL_SPEED", "IGNITION"]
+BRAKE  = ["PEDALS"]
+DASH   = ["STEERING", "WHEEL_SPEED", "ENGINE_STATUS", "IGNITION"]
