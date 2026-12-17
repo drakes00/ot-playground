@@ -7,6 +7,9 @@ internship at LIMOS (UMR CNRS 6158), Université Clermont Auvergne.
 Read `ARCHITECTURE.md` for the full system design and `CLAUDE.md` for
 implementation conventions/constraints before making changes.
 
+A second scenario, a car whose ECUs talk over CAN, is being designed in
+`car/` (draft, no code yet). See `car/ARCHITECTURE.md`.
+
 ## Status (2026-09-11)
 
 Backend (Soft-PLC, World Simulation, Modbus TCP + WebSocket server) and

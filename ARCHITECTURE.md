@@ -18,6 +18,10 @@ only the physical process being simulated (a bottle-filling line with a
 conveyor, a fill nozzle, and two sensors) and the Modbus-based interface
 are carried over conceptually.
 
+A second scenario, a car with ECUs on a simulated CAN bus, is designed in
+`car/ARCHITECTURE.md` (draft, 2026-12-14). It is a separate Python process
+and does not change anything described in this document.
+
 ## 2. System Architecture
 
 The system has two layers: a single Node.js backend process (the
