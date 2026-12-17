@@ -15,10 +15,10 @@ deliverable.
 
 ## Setup
 
-Uses [Poetry](https://python-poetry.org/), same as `attacks/`:
+Uses [uv](https://docs.astral.sh/uv/), same as `attacks/`:
 
 ```
-poetry install
+uv sync
 ```
 
 `pygobject` needs GTK3's native libraries to build against — on Linux,
@@ -31,7 +31,7 @@ On macOS (for development only — this is meant to run on Linux):
 Run with:
 
 ```
-poetry run python3 hmi_client.py [--host 127.0.0.1] [--port 502]
+uv run python3 hmi_client.py [--host 127.0.0.1] [--port 502]
 ```
 
 If the backend logged a fallback to `:5020` (Linux, `npm start` run
@@ -43,7 +43,7 @@ authenticated as Operator, instead of the plain `:502` server (default
 port becomes 802 automatically unless `--port` is also given):
 
 ```
-poetry run python3 hmi_client.py --secure [--certs-dir ../backend/certs]
+uv run python3 hmi_client.py --secure [--certs-dir ../backend/certs]
 ```
 
 Needs `../backend/certs/generate-certs.sh` run first and the backend
@@ -60,7 +60,8 @@ imports) has a unit test suite that doesn't touch GTK at all, so it
 runs without `pygobject`/GTK3 installed:
 
 ```
-poetry run pytest
+uv sync --no-install-package pygobject
+uv run --no-sync pytest
 ```
 
 Covers `connect()` against a mocked Modbus client, plus a check that
