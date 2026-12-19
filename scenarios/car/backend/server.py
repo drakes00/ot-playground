@@ -1,6 +1,6 @@
 """WebSocket and static file server for the car GUI (ARCHITECTURE.md sections 2 and 7).
 
-Same protocol shape as the bottle plant (backend/src/server.js): the server
+Same protocol shape as the bottle plant (../../plant/backend/src/server.js): the server
 pushes `{"type": "state_update", "payload": {...}}` snapshots, and accepts
 `{"type": "command", "tag": ..., "value": ...}`. The payload of this
 scenario has `"scenario": "car"`; the plant's payload has no such field, so

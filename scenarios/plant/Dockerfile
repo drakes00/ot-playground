@@ -2,8 +2,9 @@
 # WebSocket server, also serving the built frontend as static files on
 # the same port (ARCHITECTURE.md §7, backend/src/staticServer.js). Kept
 # lightweight since the eventual deployment target is a small
-# single-board computer (§8) — build context is the repo root because
-# this Dockerfile needs both frontend/ and backend/.
+# single-board computer (§8) — build context is this directory
+# (`docker build -t virtuaplant-web scenarios/plant`) because the image needs
+# both frontend/ and backend/.
 
 FROM node:22-alpine AS frontend-build
 WORKDIR /frontend

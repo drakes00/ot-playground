@@ -3,17 +3,11 @@ name: Docker build & smoke test
 on:
   push:
     paths:
-      - 'Dockerfile'
-      - 'backend/**'
-      - 'frontend/**'
-      - 'attacks/**'
+      - 'scenarios/plant/**'
       - '.github/workflows/docker-build.yml'
   pull_request:
     paths:
-      - 'Dockerfile'
-      - 'backend/**'
-      - 'frontend/**'
-      - 'attacks/**'
+      - 'scenarios/plant/**'
       - '.github/workflows/docker-build.yml'
 
 jobs:
@@ -28,11 +22,11 @@ jobs:
       # image, including the one Puys tested against). Generating them
       # here is what lets the mbaps smoke test below exercise the same
       # path a real build does.
-      - name: Generate mbaps certs (backend/certs/generate-certs.sh)
-        run: backend/certs/generate-certs.sh
+      - name: Generate mbaps certs (scenarios/plant/backend/certs/generate-certs.sh)
+        run: scenarios/plant/backend/certs/generate-certs.sh
 
       - name: Build image
-        run: docker build -t virtuaplant-web:ci .
+        run: docker build -t virtuaplant-web:ci scenarios/plant
 
       - name: Run container
         run: |
@@ -54,7 +48,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install attacks/ dependencies
-        working-directory: attacks
+        working-directory: scenarios/plant/attacks
         run: uv sync --locked
 
       # Exercises the real attack surface end-to-end: an external Modbus
@@ -63,7 +57,7 @@ jobs:
       # the same behavior verified by hand on 2026-09-11 (ARCHITECTURE.md
       # §9), now guarded by CI.
       - name: Smoke test stop_all.py against the container's Modbus TCP (:502)
-        working-directory: attacks
+        working-directory: scenarios/plant/attacks
         run: |
           uv run python3 - <<'EOF'
           from common import connect, RUN, UNIT_ID
@@ -89,7 +83,7 @@ jobs:
       # the 2026-10-15 Dockerfile fix (certs/generate-certs.sh output
       # never made it into the image, so :802 never started).
       - name: Smoke test mbaps (:802) against the container
-        working-directory: attacks
+        working-directory: scenarios/plant/attacks
         run: |
           uv run python3 - <<'EOF'
           import ssl

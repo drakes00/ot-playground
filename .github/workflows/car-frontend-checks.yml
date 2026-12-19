@@ -1,0 +1,31 @@
+name: Car frontend checks
+
+on:
+  push:
+    paths:
+      - 'scenarios/car/frontend/**'
+      - '.github/workflows/car-frontend-checks.yml'
+  pull_request:
+    paths:
+      - 'scenarios/car/frontend/**'
+      - '.github/workflows/car-frontend-checks.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scenarios/car/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: scenarios/car/frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

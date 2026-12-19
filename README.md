@@ -1,95 +1,45 @@
 # VirtuaPlant Web
 
 A browser-based reimplementation of [VirtuaPlant](https://github.com/drakes00/virtuaplant),
-an ICS/SCADA teaching simulator (bottle-filling plant), built for an
-internship at LIMOS (UMR CNRS 6158), Université Clermont Auvergne.
+an ICS/SCADA teaching simulator, built for an internship at LIMOS
+(UMR CNRS 6158), Université Clermont Auvergne. It provides simulated
+industrial targets for security teaching. This repository contains the
+simulators only, not attack tooling beyond the example scripts of the plant.
 
-Read `ARCHITECTURE.md` for the full system design and `CLAUDE.md` for
-implementation conventions/constraints before making changes.
+## Scenarios
 
-A second scenario, a car whose ECUs talk over CAN, is being designed in
-`car/` (draft, no code yet). See `car/ARCHITECTURE.md`.
+Each scenario is self-contained: its own backend, frontend, Dockerfile and
+documentation. They share no code and can be built and run independently.
 
-## Status (2026-09-11)
+| Scenario | Protocol | Folder | Start here |
+|---|---|---|---|
+| Bottle-filling plant | Modbus TCP (port 502), WebSocket GUI (port 3000) | `scenarios/plant/` | `scenarios/plant/README.md` |
+| Car with ECUs on a CAN bus | SocketCAN (`vcan0`, `vcanbus`), WebSocket GUI (port 3000) | `scenarios/car/` | `scenarios/car/README.md` |
 
-Backend (Soft-PLC, World Simulation, Modbus TCP + WebSocket server) and
-frontend (World View + HMI) are both implemented and verified end-to-end,
-including as a single Docker image. Automated tests exist on both sides
-(`backend/test`, `frontend/src/**/*.test.*`), and `attacks/` has working
-Python attack scripts against the Modbus TCP server. See `CLAUDE.md`'s
-status section for details.
+Both GUIs use port 3000, so run one scenario at a time on a machine.
 
-## Getting started
-
-**Backend + frontend dev servers (two terminals):**
+## Quick start
 
 ```
-cd backend && npm install && npm test && npm start   # Modbus TCP on :502, WebSocket+HTTP on :3000
-cd frontend && npm install && npm run dev             # Vite dev server, proxies to the backend WebSocket
+docker build -t virtuaplant-web scenarios/plant
+docker run -d --name plant -p 502:502 -p 3000:3000 virtuaplant-web
+
+docker build -t virtuaplant-car scenarios/car
+docker run -d --name car --cap-add NET_ADMIN -p 3000:3000 virtuaplant-car
 ```
 
-Open the frontend dev server's URL (typically `http://localhost:5173`).
+Then open `http://localhost:3000`.
 
-On Linux, binding `:502` directly (not via Docker) needs root — ports
-`<=1024` aren't bindable by a regular user. `npm start` falls back to
-`:5020` automatically in that case; watch the `[modbus]` log line for
-which port it actually bound.
-
-**Single Docker image (backend + built frontend):**
+## Repository layout
 
 ```
-docker build -t virtuaplant-web .
-docker run -d --restart=unless-stopped -p 502:502 -p 3000:3000 virtuaplant-web
+scenarios/
+  plant/    backend/ frontend/ attacks/ client/ Dockerfile ARCHITECTURE.md REGISTER_MAP.md
+  car/      backend/ frontend/ Dockerfile ARCHITECTURE.md CAN_MATRIX.md
+.github/workflows/    one workflow per component
+CLAUDE.md             conventions and constraints for contributors
+TESTING.md            validation checklist for both scenarios
 ```
-
-Then open `http://localhost:3000` — the backend serves the built
-frontend directly, no separate dev server needed.
-
-`--restart=unless-stopped`: this is meant to keep running unattended
-while students attack it, so an unexpected crash (a bug, not one of the
-protocol-level attacks the Modbus server is supposed to survive) should
-self-heal in a couple seconds rather than sit down until someone notices
-and restarts it by hand. See ARCHITECTURE.md §9 for why this is
-deliberately a process restart, not an in-process
-`uncaughtException`/`unhandledRejection` safety net — the reasoning
-there is on the tick handler in `backend/src/server.js`.
-
-Just trying it out rather than deploying it? `--rm` auto-removes the
-container on exit, which is convenient for a quick local test — but it
-can't be combined with `--restart` (Docker rejects the combination
-outright), so use one or the other, not both:
-
-```
-docker run --rm -p 502:502 -p 3000:3000 virtuaplant-web
-```
-
-**mbaps (MODBUS/TCP Security, `:802`) — opt-in, not on by default:**
-`secureModbusServer.js` (ARCHITECTURE.md §6.3) only starts if certs
-exist *and* it's turned on. Both certs and the on/off switch are the
-*image build*'s concern, not `docker run`'s — generate the certs
-**before** building, so `docker build` bakes them into the image:
-
-```
-backend/certs/generate-certs.sh   # once; *.key/*.crt are gitignored, not in a fresh clone
-docker build -t virtuaplant-web .
-docker run -d --restart=unless-stopped \
-  -p 502:502 -p 3000:3000 -p 802:802 \
-  -e MODBUS_SECURITY_ENABLED=true \
-  virtuaplant-web
-```
-
-Skip the cert step and `-e`/`-p 802` and the container runs exactly as
-above, just without mbaps — `:802` never opens, logged as a one-line
-`[mbaps]` warning rather than a crash. See `attacks/README.md`'s mbaps
-scripts for how to then test it.
-
-**Attack scripts** (against either of the above): see `attacks/README.md`.
-Writing your own instead of using those? See `REGISTER_MAP.md` — the
-register map and control logic on their own, no design history.
-
-## Layout
-
-See `CLAUDE.md`'s "Repository layout" section.
 
 ## Author
 

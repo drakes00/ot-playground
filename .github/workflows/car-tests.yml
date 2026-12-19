@@ -3,11 +3,11 @@ name: Car scenario tests
 on:
   push:
     paths:
-      - 'car/**'
+      - 'scenarios/car/backend/**'
       - '.github/workflows/car-tests.yml'
   pull_request:
     paths:
-      - 'car/**'
+      - 'scenarios/car/backend/**'
       - '.github/workflows/car-tests.yml'
 
 jobs:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: car
+        working-directory: scenarios/car/backend
     steps:
       - uses: actions/checkout@v4
 

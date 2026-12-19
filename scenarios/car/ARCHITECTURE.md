@@ -14,9 +14,10 @@ SavvyCAN). The bus model arbitrates frames by ID, which a plain Linux
 a low ID would have no effect on other messages, and the starvation and
 timeout behaviour the course wants to show would not appear.
 
-The bottle plant (`backend/`, `frontend/`) is not changed by this work.
-Its constraints in the root `CLAUDE.md` (#1–#6) concern Modbus and the
-Soft-PLC and do not apply to `car/`.
+The bottle plant (`../plant/`) is a separate scenario. Its constraints in the
+root `CLAUDE.md` (#1–#6) concern Modbus and the Soft-PLC and do not apply
+to this scenario. The two scenarios share no code: each has its own
+`backend/`, `frontend/`, Dockerfile and documentation.
 
 GUI controls: start/stop (ignition), accelerator, brake, steering.
 GUI displays: speedometer, tachometer, ignition lamp, bus statistics.
@@ -24,7 +25,7 @@ GUI displays: speedometer, tachometer, ignition lamp, bus statistics.
 ## 2. Process layout
 
 One Python 3 process, one asyncio event loop, one thread. All modules are
-in `car/` once implemented.
+in `backend/` (next to this file).
 
 | Module | Role |
 |---|---|
@@ -59,8 +60,8 @@ input.
 
 ### 2.2 Binding file and startup checks
 
-`car/config.toml` holds bus settings, interface names, the DBC path and
-the binding between DBC signals and tag-store keys. `car/can/car.dbc`
+`backend/config.toml` holds bus settings, interface names, the DBC path and
+the binding between DBC signals and tag-store keys. `backend/can/car.dbc`
 holds messages and signals. At startup the process checks that:
 
 1. every `[[message]]` in `config.toml` exists in the DBC, binds exactly
@@ -244,11 +245,11 @@ Implementation (`socketcan.py`, `runtime.py`, `main.py`):
 - `python main.py --ignition 2 --accel 30` runs the simulator with fixed
   driver inputs (`--brake`, `--steering` also exist) until there is a GUI.
   It prints speed, rpm, error frames and foreign frames once per second.
-- `car/Dockerfile` and `entrypoint.sh` create `vcan0` and `vcanbus` in the
+- `Dockerfile` and `backend/entrypoint.sh` create `vcan0` and `vcanbus` in the
   container and run the command. Tested with
   `docker run --cap-add NET_ADMIN`, then a second container started with
   `--network container:car` running `candump vcanbus`.
-- `car/test-in-netns.sh` runs the whole test suite with real vcan
+- `backend/test-in-netns.sh` runs the whole test suite with real vcan
   interfaces, without root, in a private user and network namespace
   (`unshare`). Without it, the tests that need vcan are skipped.
 
@@ -327,16 +328,16 @@ second (and once when a client connects), and accepts commands:
 Values outside the range are clamped. Anything else (unknown tag, a plant
 tag, a non-number, bad JSON) is ignored.
 
-The snapshot has `"scenario": "car"`; the plant's snapshots have no such
-field, so `frontend/src/App.jsx` picks `CarView` or the plant view without
-any change to the plant backend. The snapshot contains the driver inputs,
+The snapshot has `"scenario": "car"` (informational: the car frontend does
+not need it). The snapshot contains the driver inputs,
 the true state of the car (`truth`), what the dashboard ECU decoded
 (`dashboard`, with `null` for a stale value) and bus statistics: load and
 frames per second per ID over the last second, error frames, frames ignored
 by receivers, frames written on the mirror by someone else, and each node's
 state, TEC, REC and dropped count.
 
-`CarView` (`frontend/src/components/CarView.jsx`) shows:
+`CarView` (`frontend/src/components/CarView.jsx`, the only view of the
+car's own frontend) shows:
 
 - a speedometer and a tachometer driven by the dashboard's values (`---`
   when stale), with the true value printed under each;
@@ -353,10 +354,10 @@ Not built: a top-down view with the car moving. The position and heading
 (`phys.x_m`, `phys.y_m`, `phys.heading_deg`) are computed and sent but not
 drawn.
 
-Run in Docker (build context is the repository root):
+Run in Docker (build context is `scenarios/car`, from the repository root):
 
 ```
-docker build -f car/Dockerfile -t virtuaplant-car .
+docker build -t virtuaplant-car scenarios/car
 docker run -d --name car --cap-add NET_ADMIN -p 3000:3000 virtuaplant-car
 ```
 

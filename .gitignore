@@ -4,6 +4,6 @@ npm-debug.log*
 *.log
 dist/
 build/
-backend/public/
+scenarios/*/backend/public/
 .venv/
 __pycache__/

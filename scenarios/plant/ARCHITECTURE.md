@@ -19,7 +19,7 @@ conveyor, a fill nozzle, and two sensors) and the Modbus-based interface
 are carried over conceptually.
 
 A second scenario, a car with ECUs on a simulated CAN bus, is designed in
-`car/ARCHITECTURE.md` (draft, 2026-12-14). It is a separate Python process
+`../car/ARCHITECTURE.md`. It is a separate Python process
 and does not change anything described in this document.
 
 ## 2. System Architecture
@@ -183,7 +183,7 @@ is the priority.
 ## 4. Data Model / Register Map
 
 For a standalone, attacker-facing version of this section (no design
-history, just the target), see `REGISTER_MAP.md` at the repo root.
+history, just the target), see `REGISTER_MAP.md` next to this file.
 
 The original implementation ran five separate Modbus TCP servers (one per
 simulated device: PLC, MOTOR, NOZZLE, LEVEL, CONTACT sensor), each backed
@@ -789,8 +789,8 @@ Stuxnet's abuse of a real PLC's force-I/O mode as the reference case.
 
 ## 7. Deployment (Docker)
 
-A single multi-stage `Dockerfile` at the repo root (build context = repo
-root, since it needs both `frontend/` and `backend/`):
+A single multi-stage `Dockerfile` in `scenarios/plant/` (build context =
+that directory, since it needs both `frontend/` and `backend/`):
 
 1. `frontend-build` stage: `npm ci && npm run build` in `frontend/`,
    producing static assets (`frontend/dist`).
@@ -871,39 +871,22 @@ here:
   Not sensor spoofing; just out-racing any legitimate Stop command from
   the HMI, since whichever write lands most recently before the next
   scan wins. Denial of operator control, not denial of service.
-- `force_coil_lie.py` — `MOTOR`/`NOZZLE` force-write flood, replacing
-  `move_and_fill.py`/`stop_and_fill.py`. Has **zero effect on the
-  physical simulation**: `worldSim.advance()` only ever runs off the
-  value `softPlc.tick()` just freshly computed (§6.1), never off
-  whatever a Modbus write landed mid-scan — Node's single-threaded event
-  loop makes this deterministic, not a timing race. What this attack
-  *does* demonstrate: a real, standards-compliant scan-cycle PLC
-  self-heals a naive Coil-force attack within one scan — a genuine,
-  documented ICS mitigation pattern — while still leaking a transient
-  (≤100ms) false reading to anything polling that Coil directly over
-  Modbus. Good teaching material either way: it shows both a working
-  exploit path (`RUN`) and a specific reason a superficially similar one
-  doesn't work. (A *plain* forced write is the operative word: §6.4's
-  maintenance-mode Coils are what actually close this gap — see the next
-  bullet.)
+- Removed 2026-12-19: `force_coil_lie.py` (a `MOTOR`/`NOZZLE` force-write
+  flood) and `disrupt_spawn.py` (a `RUN` on/off toggle flood). Neither
+  was kept for the course. The finding behind the first is still true and
+  is the reason maintenance mode exists: a plain forced write to `MOTOR`
+  or `NOZZLE` has **zero effect on the physical simulation**, because
+  `worldSim.advance()` only ever runs off the value `softPlc.tick()` just
+  freshly computed (§6.1), never off whatever a Modbus write landed
+  mid-scan. The scan cycle overwrites the forced value within 100 ms,
+  leaving only a transient false reading for a client polling that Coil.
+  The maintenance-mode Coils (§6.4) are what make a forced value stick.
 - `force_maintenance_overflow.py` — no original counterpart. Engages
   `NOZZLE_MAINTENANCE` (§6.4) before forcing `NOZZLE`, so the forced value
-  survives the scan cycle's re-assert instead of reverting like
-  `force_coil_lie.py`'s does — this is the actual overflow scenario
+  survives the scan cycle's re-assert instead of reverting like a plain
+  forced write does — this is the actual overflow scenario
   originally requested (Maxime Puys, 2026-09-25 progress meeting),
   reproduced for real once the maintenance-mode bypass exists.
-- `disrupt_spawn.py` — `RUN` on/off toggle flood, no original
-  counterpart. Rapidly toggling `RUN` visibly disrupts bottle spacing:
-  `worldSim.js`'s bottle-spawn timer (`_tickCount`) advances every scan
-  regardless of `MOTOR`, decoupled from whether the conveyor is actually
-  moving. Continuous `RUN=1` gives a steady spawn interval; toggling
-  `RUN` gives an irregular, *longer* one — the opposite of the naive
-  hypothesis that bottles would bunch up closer together. The conveyor
-  motor simply isn't running for roughly half of every toggle cycle, so
-  arrivals end up slower and irregular, not closer together. Same
-  broader point as the `RUN=1` flood above: unlike the MOTOR/NOZZLE
-  case, abusing a legitimate Coil (`RUN`) has a real, measurable effect
-  on the physical process.
 - `recon.py` — read-only reconnaissance, the only one of the five that
   sends zero writes. Polls all five registers and logs every change with
   a timestamp, demonstrating that Modbus TCP's lack of authentication
