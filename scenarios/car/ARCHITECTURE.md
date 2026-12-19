@@ -32,7 +32,7 @@ in `backend/` (next to this file).
 | `config.py` | Loads `config.toml` and the DBC, checks them against each other (section 2.2) and builds the model used by the other modules. |
 | `store.py` | In-memory tag store. Each value is stored with the virtual time of its last write. Accessed through a small interface (`get`, `set`, `age`), so another implementation could replace it. None is planned. |
 | `physics.py` | Vehicle model, 50 Hz virtual time. Longitudinal: engine torque, brake force, rolling and air drag. Lateral: bicycle model for heading and position. |
-| `ecus.py` | One object per ECU: PEDALS, STEERING, BRAKE, ENGINE, BCM, DASH. Each queues its periodic frames, reads the signals it decoded from the bus (stale after the DBC timeout) and writes its outputs. |
+| `ecus.py` | One object per ECU: PEDALS, STEERING, BRAKE, ENGINE, BCM, DASH, EPS. Each queues its periodic frames, reads the signals it decoded from the bus (stale after the DBC timeout) and writes its outputs. |
 | `network.py` | One call per slice: ECUs queue their due frames, the bus runs, delivered frames (from ECUs and from `EXTERNAL`) are decoded into the receivers' `ecu.<node>.rx.*` keys, then ECUs compute their outputs. |
 | `bus.py` | Virtual-time arbitration (section 4). |
 | `socketcan.py` | Raw `socket.AF_CAN` sockets for `vcan0` and `vcanbus`. Standard library only. |
@@ -46,7 +46,7 @@ No Valkey and no native build step.
 | Prefix | Written by | Meaning |
 |---|---|---|
 | `sensor.*` | GUI or physics | Wiring into an ECU: pedal positions, steering angle, ignition request, wheel speed, rpm. |
-| `act.*` | an ECU | Wiring out of an ECU into physics: engine torque, brake pressure. |
+| `act.*` | an ECU | Wiring out of an ECU into physics: engine torque, brake pressure, steering angle (from EPS). |
 | `phys.*` | physics | True state of the car: speed, heading, position. |
 | `ecu.<node>.rx.<signal>` | bus layer | What that node last decoded from the bus, with its timestamp. |
 
@@ -280,6 +280,7 @@ its message has arrived within the timeout.
 | DASH | Displays `---` instead of the stale value (speed, rpm, steering, ignition). |
 | ENGINE | Stale PEDALS: torque command set to zero. Stale IGNITION: engine stops. Stale WHEEL_SPEED: no effect in version 1 (ENGINE receives it but does not use it yet). |
 | BRAKE | Stale PEDALS: brake pressure set to zero. |
+| EPS | Stale STEERING: steering wheel angle centered (0°), not held at its last value. |
 
 ECU outputs in the current code (`ecus.py`):
 
@@ -289,6 +290,13 @@ ECU outputs in the current code (`ecus.py`):
   delivered the engine is stopped.
 - BRAKE: pressure is `brake_pct × 0.8 bar` when the pedal frame is fresh,
   else 0.
+- EPS: passes `steering_angle_deg` straight through to
+  `act.steering.angle_deg`, which `physics.py` reads instead of the GUI's
+  `sensor.steering.angle_deg` directly — steering is CAN-mediated like the
+  other actuators, instead of going straight from the GUI to physics.
+  Centers to 0° when STEERING is stale. This is the one ECU whose own
+  signal is a straight pass-through rather than a computed value; its only
+  job is giving steering a timeout and a spoofable path.
 - DASH: `readings()` returns every decoded signal, or None when stale. The
   timeouts are those of the table in `CAN_MATRIX.md`: 500 ms for IGNITION
   (so a flood must last longer than that before the ignition value is
@@ -344,8 +352,8 @@ shows:
 
 - a speedometer and a tachometer driven by the dashboard's values (`---`
   when stale), with the true value printed under each;
-- Start/Stop (ignition 2 or 0), an accelerator, a brake and a steering
-  slider;
+- Start/Stop (ignition 2 or 0), an accelerator slider, a brake slider, and
+  left/right steering arrows (30° per click) with a Center button;
 - the bus load, the frame rate of each known message and of any unknown ID
   seen, and the node table;
 - a warning when frames were written directly on `vcanbus`.

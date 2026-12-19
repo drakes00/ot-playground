@@ -27,7 +27,9 @@ def put(store, torque=0.0, running=1, pressure=0.0, steering=0.0):
     store.set("act.engine.torque_nm", torque, 0, "ENGINE")
     store.set("act.engine.running", running, 0, "ENGINE")
     store.set("act.brake.pressure_bar", pressure, 0, "BRAKE")
-    store.set("sensor.steering.angle_deg", steering, 0, "gui")
+    # Physics reads act.steering.angle_deg (EPS's output), not the GUI's
+    # sensor.steering.angle_deg directly — see ecus.py's EpsEcu.
+    store.set("act.steering.angle_deg", steering, 0, "EPS")
 
 
 def seconds(n):
@@ -163,3 +165,13 @@ def test_brake_pedal_stops_the_car_through_the_bus(model):
     drive(net, accel=0, brake=100, ignition=2)
     run(net, 8000)
     assert net.store.get("phys.speed_kph") == 0
+
+
+def test_steering_from_the_gui_reaches_physics_through_the_bus(model):
+    net = CarNetwork(model)
+    drive(net, accel=60, ignition=2, steering=0)
+    run(net, 2000)
+    straight = net.store.get("phys.heading_deg")
+    drive(net, accel=60, ignition=2, steering=300)
+    run(net, 2000)
+    assert net.store.get("phys.heading_deg") != pytest.approx(straight, abs=1)

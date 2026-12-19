@@ -15,7 +15,7 @@ by external tools. Byte order little-endian
 | ID | Name | Sender | Length | Period | Timeout | Receivers |
 |---|---|---|---|---|---|---|
 | `0x100` | PEDALS | PEDALS | 2 | 10 ms | 50 ms | ENGINE, BRAKE |
-| `0x110` | STEERING | STEERING | 2 | 10 ms | 100 ms | DASH |
+| `0x110` | STEERING | STEERING | 2 | 10 ms | 100 ms | DASH, EPS |
 | `0x120` | WHEEL_SPEED | BRAKE | 3 | 20 ms | 100 ms | DASH, ENGINE |
 | `0x200` | ENGINE_STATUS | ENGINE | 5 | 20 ms | 100 ms | DASH |
 | `0x300` | IGNITION | BCM | 1 | 100 ms | 500 ms | ENGINE, DASH |
@@ -56,4 +56,7 @@ second (111 bits each without stuffing).
 
 See `ARCHITECTURE.md` section 6. In short: the dashboard shows `---` for
 stale values, the engine cuts torque without pedal data and stops without
-ignition data, the brake releases without pedal data.
+ignition data, the brake releases without pedal data, and EPS centers the
+steering wheel without fresh steering data — it applies `STEERING` to the
+car, not just the dashboard, so a flood or a timeout here has a real
+physical effect, not only a cosmetic one.

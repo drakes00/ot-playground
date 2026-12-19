@@ -51,6 +51,7 @@ def test_real_config_and_dbc_are_consistent(model):
     assert model.messages["PEDALS"].timeout_bits == 50 * 125
     assert model.messages["PEDALS"].sender == "PEDALS"
     assert model.receivers_of("PEDALS") == ["ENGINE", "BRAKE"]
+    assert set(model.receivers_of("STEERING")) == {"DASH", "EPS"}
 
 
 def load_edited(tmp_path, old, new):
@@ -156,6 +157,20 @@ def test_brake_pressure_reaches_the_dashboard_in_two_hops(net):
     assert net.ecus["DASH"].readings(net.bus.time)["brake_pressure_bar"] == pytest.approx(80)
 
 
+def test_steering_reaches_eps_through_the_bus(net):
+    drive(net, steering=30)
+    run(net, 20)  # one 10 ms STEERING period plus margin
+    assert net.store.get("act.steering.angle_deg") == pytest.approx(30)
+
+
+def test_steering_centers_when_the_steering_message_goes_stale(net):
+    drive(net, steering=45)
+    run(net, 50)
+    assert net.store.get("act.steering.angle_deg") == pytest.approx(45)
+    run(net, 150, each=flood(net, 0x000))  # past STEERING's 100 ms timeout
+    assert net.store.get("act.steering.angle_deg") == 0.0
+
+
 # --- external frames, starvation, timeouts ---------------------------------
 
 
@@ -169,6 +184,21 @@ def test_external_frame_is_decoded_by_the_receivers(net):
     # The legitimate frame follows within 10 ms and overwrites it.
     run(net, 10)
     assert net.ecus["ENGINE"].rx("accel_pct", net.bus.time) == 0.0
+
+
+def test_spoofed_steering_frame_turns_the_car(net):
+    drive(net, steering=0)
+    run(net, 50)
+    raw = net.model.messages["STEERING"].dbc.encode({"steering_angle_deg": 300})
+    # Queued 300 bit times after a slice start, between two STEERING frames —
+    # same spacing as test_external_frame_is_decoded_by_the_receivers, to
+    # avoid colliding with the real STEERING frame due at the slice boundary.
+    net.send_external(Frame(0x110, raw), net.bus.time + 300)
+    run(net, 5)
+    assert net.store.get("act.steering.angle_deg") == pytest.approx(300.0)
+    # The legitimate frame (steering=0) follows within 10 ms and overwrites it.
+    run(net, 10)
+    assert net.store.get("act.steering.angle_deg") == pytest.approx(0.0)
 
 
 def test_spoofed_frame_queued_with_the_legitimate_one_collides(net):

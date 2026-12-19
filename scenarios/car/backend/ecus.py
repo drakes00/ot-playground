@@ -11,6 +11,7 @@ MAX_TORQUE_NM = 250.0
 BRAKE_BAR_PER_PERCENT = 0.8
 IGNITION_ON = 2
 IGNITION_START = 3
+STEERING_FAILSAFE_DEG = 0.0  # EPS centers the wheel when STEERING goes stale
 
 
 class Ecu:
@@ -76,6 +77,24 @@ class EngineEcu(Ecu):
         self.write("act.engine.torque_nm", torque, now)
 
 
+class EpsEcu(Ecu):
+    """Electric power steering: applies the STEERING message to the vehicle.
+
+    Unlike the other actuator ECUs, this one introduces no new value of its
+    own — it passes the decoded steering wheel angle straight through to
+    `act.steering.angle_deg`, which physics.py reads. The point of having a
+    receiving ECU at all, rather than letting physics read the bus directly,
+    is that steering now goes through the same CAN-mediated, timeout-capable
+    path as the pedals and brake: a spoofed STEERING frame genuinely turns
+    the car, and a stale one has a defined failsafe (centered, not whatever
+    the wheel was last doing) instead of silently freezing.
+    """
+
+    def update(self, now):
+        angle = self.rx("steering_angle_deg", now)
+        self.write("act.steering.angle_deg", STEERING_FAILSAFE_DEG if angle is None else angle, now)
+
+
 class DashEcu(Ecu):
     def readings(self, now):
         """Every signal the dashboard decodes; None for a stale one."""
@@ -85,7 +104,7 @@ class DashEcu(Ecu):
         return {name: self.rx(name, now) for name in names}
 
 
-ECU_CLASSES = {"BRAKE": BrakeEcu, "ENGINE": EngineEcu, "DASH": DashEcu}
+ECU_CLASSES = {"BRAKE": BrakeEcu, "ENGINE": EngineEcu, "DASH": DashEcu, "EPS": EpsEcu}
 
 
 def build_ecus(model, store):

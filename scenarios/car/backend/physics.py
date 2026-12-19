@@ -1,10 +1,13 @@
 """Vehicle physics. See ARCHITECTURE.md section 2.
 
-The ECUs' outputs (`act.*`) and the steering wheel (`sensor.steering.*`)
-go in; the wheel speed sensor, the engine speed sensor and the true state
-of the car (`phys.*`) come out. Longitudinal: one gear, drive force from
-engine torque, rolling and air resistance, brake force from brake
-pressure. Lateral: kinematic bicycle model.
+The ECUs' outputs (`act.*`) go in — engine torque, brake pressure and,
+via the EPS ECU (`ecus.py`), the steering wheel angle, so steering is
+CAN-mediated and spoofable/failsafe-capable like the other actuators
+instead of read straight from the GUI. The wheel speed sensor, the engine
+speed sensor and the true state of the car (`phys.*`) come out.
+Longitudinal: one gear, drive force from engine torque, rolling and air
+resistance, brake force from brake pressure. Lateral: kinematic bicycle
+model.
 
 The model runs at `physics_rate_hz` on bus time. `speed_factor` scales
 how much simulated time each tick represents (2.0 = the car lives twice
@@ -52,7 +55,7 @@ class Physics:
         torque = store.get("act.engine.torque_nm") or 0.0
         running = bool(store.get("act.engine.running"))
         pressure = store.get("act.brake.pressure_bar") or 0.0
-        steering_deg = store.get("sensor.steering.angle_deg") or 0.0
+        steering_deg = store.get("act.steering.angle_deg") or 0.0
 
         if self.geared_rpm() >= REV_LIMIT_RPM:
             torque = 0.0
