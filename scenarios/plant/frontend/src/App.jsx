@@ -16,7 +16,7 @@ function App() {
           {connected ? 'Connected to backend' : 'Connecting…'}
         </div>
       </header>
-      <main>
+      <main className="app__main">
         <WorldView state={state} connected={connected} />
         <Hmi state={state} connected={connected} sendCommand={sendCommand} />
       </main>

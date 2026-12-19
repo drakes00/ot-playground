@@ -8,6 +8,8 @@
 .world-view__scene {
   width: 100%;
   height: auto;
+  /* Never taller than the screen, so the page needs no scrolling. */
+  max-height: calc(100vh - 130px);
   display: block;
 }
 
