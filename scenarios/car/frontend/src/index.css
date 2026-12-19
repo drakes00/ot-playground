@@ -1,0 +1,43 @@
+:root {
+  --bg: #fafafa;
+  --text: #1c1c1f;
+  --border: #e2e2e6;
+  --panel-bg: #ffffff;
+
+  font: 16px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14151a;
+    --text: #e8e8ec;
+    --border: #2c2d34;
+    --panel-bg: #1c1d24;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #9a9a9a;
+  flex-shrink: 0;
+}
+.dot--ok {
+  background: #2ecc71;
+}
+.dot--off {
+  background: #e74c3c;
+}

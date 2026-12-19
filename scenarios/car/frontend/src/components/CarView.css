@@ -93,11 +93,59 @@
   opacity: 0.6;
   font-weight: 600;
 }
-.car__bus .hmi__table {
+.car__bus .car__table {
   margin-bottom: 12px;
 }
 .car__note {
   font-size: 12px;
   opacity: 0.6;
   margin: 0;
+}
+
+.car__button {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 28px;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  color: #fff;
+}
+.car__button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.car__button--run {
+  background: #2ecc71;
+}
+.car__button--stop {
+  background: #e74c3c;
+}
+
+.car__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.car__table td {
+  padding: 6px 4px;
+  border-top: 1px solid var(--border);
+}
+
+.car__tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.15);
+  color: var(--text);
+}
+.car__tag--on {
+  background: rgba(46, 204, 113, 0.18);
+  color: #1e8449;
+}
+.car__tag--off {
+  background: rgba(231, 76, 60, 0.12);
+  color: #a53125;
 }

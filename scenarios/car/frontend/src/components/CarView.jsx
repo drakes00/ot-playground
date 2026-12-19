@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import './CarView.css';
 
-// Car scenario GUI (car/ARCHITECTURE.md §7). Renders what the backend sends
+// Car scenario GUI (../../../ARCHITECTURE.md §7). Renders what the backend sends
 // and sends driver inputs as commands; the backend writes them to the
 // pedals/steering/ignition ECUs as sensor values, never as CAN frames.
 
@@ -86,13 +86,13 @@ export function CarView({ state, connected, sendCommand }) {
       <section className="car__controls">
         <button
           type="button"
-          className={ignitionOn ? 'hmi__button hmi__button--stop' : 'hmi__button hmi__button--run'}
+          className={ignitionOn ? 'car__button car__button--stop' : 'car__button car__button--run'}
           disabled={!connected}
           onClick={() => sendCommand('IGNITION', ignitionOn ? 0 : 2)}
         >
           {ignitionOn ? 'Stop' : 'Start'}
         </button>
-        <span className={truth.running ? 'tag tag--on' : 'tag tag--off'}>
+        <span className={truth.running ? 'car__tag car__tag--on' : 'car__tag car__tag--off'}>
           Engine {truth.running ? 'running' : 'stopped'}
         </span>
         <Slider label="Accelerator" min={0} max={100} value={shown('accel')} onChange={set('accel', 'ACCEL')} />
@@ -108,7 +108,7 @@ export function CarView({ state, connected, sendCommand }) {
 
       <section className="car__bus">
         <h2>CAN bus — {Math.round(bus.load * 100)} % load</h2>
-        <table className="hmi__table">
+        <table className="car__table">
           <thead>
             <tr>
               <th>ID</th>
@@ -126,7 +126,7 @@ export function CarView({ state, connected, sendCommand }) {
             ))}
           </tbody>
         </table>
-        <table className="hmi__table">
+        <table className="car__table">
           <thead>
             <tr>
               <th>Node</th>
@@ -141,7 +141,7 @@ export function CarView({ state, connected, sendCommand }) {
               <tr key={name}>
                 <td>{name}</td>
                 <td>
-                  <span className={node.state === 'error-active' ? 'tag tag--on' : 'tag tag--off'}>{node.state}</span>
+                  <span className={node.state === 'error-active' ? 'car__tag car__tag--on' : 'car__tag car__tag--off'}>{node.state}</span>
                 </td>
                 <td>{node.tec}</td>
                 <td>{node.rec}</td>

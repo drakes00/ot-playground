@@ -1,8 +1,7 @@
 # Car scenario: ECUs on a simulated CAN bus, plus the web GUI
-# (car/ARCHITECTURE.md sections 5 and 7). Build context is the repository
-# root, because the GUI is the shared frontend/ app:
+# (ARCHITECTURE.md sections 5 and 7). Build context is this directory:
 #
-#   docker build -f car/Dockerfile -t virtuaplant-car .
+#   docker build -t virtuaplant-car scenarios/car
 #   docker run -d --name car --cap-add NET_ADMIN -p 3000:3000 virtuaplant-car
 #   docker run --rm -it --network container:car <image with can-utils> candump vcanbus
 #
@@ -23,14 +22,15 @@ RUN apk add --no-cache iproute2
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 WORKDIR /app
-COPY car/pyproject.toml car/uv.lock ./
+COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 ENV PATH="/app/.venv/bin:$PATH"
 
-COPY car/bus.py car/config.py car/store.py car/ecus.py car/network.py car/physics.py \
-     car/socketcan.py car/runtime.py car/server.py car/main.py car/config.toml ./
-COPY car/can ./can
-COPY car/entrypoint.sh ./
+COPY backend/bus.py backend/config.py backend/store.py backend/ecus.py backend/network.py \
+     backend/physics.py backend/socketcan.py backend/runtime.py backend/server.py \
+     backend/main.py backend/config.toml ./
+COPY backend/can ./can
+COPY backend/entrypoint.sh ./
 COPY --from=frontend-build /frontend/dist ./public
 
 EXPOSE 3000
