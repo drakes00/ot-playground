@@ -87,6 +87,54 @@ describe('CarView', () => {
     expect(sliders[1]).toHaveValue('40'); // keeps the user's value
   });
 
+  it('has sliders for the pedals only; steering uses arrows', () => {
+    render(<CarView state={snapshot()} connected sendCommand={() => {}} />);
+    expect(screen.getAllByRole('slider')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Steer left' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Steer right' })).toBeInTheDocument();
+  });
+
+  it('steers by one step per click and shows the angle', async () => {
+    const sendCommand = vi.fn();
+    const user = userEvent.setup();
+    render(<CarView state={snapshot()} connected sendCommand={sendCommand} />);
+    expect(screen.getByTestId('steering-value')).toHaveTextContent('0°');
+    await user.click(screen.getByRole('button', { name: 'Steer right' }));
+    expect(sendCommand).toHaveBeenLastCalledWith('STEERING', 30);
+    await user.click(screen.getByRole('button', { name: 'Steer right' }));
+    expect(sendCommand).toHaveBeenLastCalledWith('STEERING', 60);
+    expect(screen.getByTestId('steering-value')).toHaveTextContent('60°');
+    await user.click(screen.getByRole('button', { name: 'Steer left' }));
+    expect(sendCommand).toHaveBeenLastCalledWith('STEERING', 30);
+  });
+
+  it('steers left from the middle with a negative angle', async () => {
+    const sendCommand = vi.fn();
+    render(<CarView state={snapshot()} connected sendCommand={sendCommand} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Steer left' }));
+    expect(sendCommand).toHaveBeenCalledWith('STEERING', -30);
+  });
+
+  it('does not go past the steering lock', async () => {
+    const sendCommand = vi.fn();
+    const state = snapshot();
+    state.driver.steering = 530;
+    render(<CarView state={state} connected sendCommand={sendCommand} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Steer right' }));
+    expect(sendCommand).toHaveBeenCalledWith('STEERING', 540);
+  });
+
+  it('puts the steering back to the middle with Center', async () => {
+    const sendCommand = vi.fn();
+    const state = snapshot();
+    state.driver.steering = 210;
+    render(<CarView state={state} connected sendCommand={sendCommand} />);
+    expect(screen.getByTestId('steering-value')).toHaveTextContent('210°');
+    await userEvent.click(screen.getByRole('button', { name: 'Center steering' }));
+    expect(sendCommand).toHaveBeenCalledWith('STEERING', 0);
+    expect(screen.getByTestId('steering-value')).toHaveTextContent('0°');
+  });
+
   it('warns when frames were written directly on the bus interface', () => {
     const state = snapshot();
     state.bus.foreign_frames = 3;

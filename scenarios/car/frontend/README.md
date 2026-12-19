@@ -1,7 +1,7 @@
 # car frontend
 
 React + Vite (plain JavaScript). The GUI of the car scenario: one view,
-`src/components/CarView.jsx`, driven by the `state_update` snapshots that
+`src/components/CarView.jsx` (with `TopView.jsx`, the follow-camera top view of the car), driven by the `state_update` snapshots that
 `../backend/server.py` pushes over a WebSocket (message format and commands:
 `../ARCHITECTURE.md` section 7). It renders only; the simulation and the CAN
 bus are in the backend.

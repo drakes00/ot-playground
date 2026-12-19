@@ -337,7 +337,10 @@ by receivers, frames written on the mirror by someone else, and each node's
 state, TEC, REC and dropped count.
 
 `CarView` (`frontend/src/components/CarView.jsx`, the only view of the
-car's own frontend) shows:
+car's own frontend) is laid out in three columns on a wide screen (top view;
+dials and controls; bus tables) so that it fits a 1366×768 window without
+scrolling. Below 1100 px wide it uses two columns, and below 720 px one. It
+shows:
 
 - a speedometer and a tachometer driven by the dashboard's values (`---`
   when stale), with the true value printed under each;
@@ -346,13 +349,20 @@ car's own frontend) shows:
 - the bus load, the frame rate of each known message and of any unknown ID
   seen, and the node table;
 - a warning when frames were written directly on `vcanbus`.
+- the top view described below.
 
 A slider the user has moved keeps the user's value; before that it shows
 the server's value. Two browsers do not follow each other's slider moves.
 
-Not built: a top-down view with the car moving. The position and heading
-(`phys.x_m`, `phys.y_m`, `phys.heading_deg`) are computed and sent but not
-drawn.
+`TopView` (`frontend/src/components/TopView.jsx`) draws the car from above
+with a follow camera: the car stays at a fixed place on screen, pointing up,
+and a grid with a trail of the last ~20 s moves and rotates around it. The
+front wheels turn by the steering wheel angle divided by 15 (the same ratio
+as `backend/physics.py`), a compass shows north, and the grid zooms out as
+the speed rises. It uses `phys.x_m`, `phys.y_m`, `phys.heading_deg` and the
+speed from the snapshot. The trail is built in the browser from the
+snapshots received since the page was opened, so it starts empty after a
+reload. The car model has no road edges and no tyre grip limit.
 
 Run in Docker (build context is `scenarios/car`, from the repository root):
 
@@ -384,4 +394,3 @@ docker run -d --name car --cap-add NET_ADMIN -p 3000:3000 virtuaplant-car
   that it stays possible.
 - Raspberry Pi as a deployment target for the car: not checked. It needs
   the `vcan` module in the Pi kernel.
-- Top-down car view.

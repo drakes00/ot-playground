@@ -2,7 +2,33 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-bg);
-  padding: 16px;
+  padding: 14px;
+}
+
+/* Three columns on a wide screen: top view, dials and controls, bus. */
+.car__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.85fr);
+  gap: 20px;
+  align-items: start;
+}
+.car__side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+@media (max-width: 1100px) {
+  .car__layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .car__bus {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 720px) {
+  .car__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .car__warning {
@@ -18,9 +44,8 @@
 
 .car__dials {
   display: flex;
-  gap: 16px;
+  gap: 12px;
   justify-content: space-around;
-  margin-bottom: 16px;
 }
 
 .gauge {
@@ -68,7 +93,6 @@
   flex-direction: column;
   gap: 8px;
   align-items: flex-start;
-  margin-bottom: 16px;
 }
 .car__slider {
   display: grid;
@@ -95,6 +119,10 @@
 }
 .car__bus .car__table {
   margin-bottom: 12px;
+}
+.car__bus .car__table td,
+.car__bus .car__table th {
+  padding: 3px 4px;
 }
 .car__note {
   font-size: 12px;
@@ -148,4 +176,39 @@
 .car__tag--off {
   background: rgba(231, 76, 60, 0.12);
   color: #a53125;
+}
+
+.car__steer {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  font-size: 14px;
+}
+.car__steer-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.car__steer-value {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.car__arrow {
+  font: inherit;
+  padding: 4px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  color: var(--text);
+  cursor: pointer;
+}
+.car__arrow:hover {
+  background: rgba(128, 128, 128, 0.15);
+}
+.car__arrow--center {
+  margin-left: 8px;
+  font-size: 12px;
 }
