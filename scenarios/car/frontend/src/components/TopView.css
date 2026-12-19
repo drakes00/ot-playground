@@ -1,0 +1,56 @@
+.topview svg {
+  display: block;
+  /* As large as the column allows, but never taller than the screen, so the
+     whole interface fits without scrolling. */
+  width: min(100%, calc(100vh - 190px));
+  aspect-ratio: 1;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.topview__ground {
+  fill: var(--panel-bg);
+}
+.topview__grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.topview__trail {
+  fill: none;
+  stroke: #3498db;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.6;
+}
+.topview__body {
+  fill: #e74c3c;
+  stroke: rgba(0, 0, 0, 0.35);
+}
+.topview__windshield {
+  fill: rgba(255, 255, 255, 0.6);
+}
+.topview__wheel {
+  fill: #222;
+}
+.topview__compass {
+  fill: var(--panel-bg);
+  stroke: var(--border);
+}
+.topview__north {
+  fill: #e74c3c;
+}
+.topview__north-label {
+  fill: var(--text);
+  font-size: 9px;
+  font-weight: 600;
+}
+.topview__readout {
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.6;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
