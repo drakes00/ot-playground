@@ -86,9 +86,8 @@ against this project's actual Coils/Discrete Inputs:
 Start/Stop Conveyor buttons.** The original had these, but
 `MOTOR`/`NOZZLE` are recomputed unconditionally every ~100ms scan from
 `RUN`/`CONTACT`/`LEVEL` (CLAUDE.md constraint #6) — a direct write
-reverts before this client's own 1s poll could ever show it, the same
-transient-write effect `attacks/force_coil_lie.py` demonstrates
-(verified: ARCHITECTURE.md §9). `frontend/src/Hmi.jsx` made the same
+reverts before this client's own 1s poll could ever show it, a plain forced
+write only shows up transiently (verified: ARCHITECTURE.md §9). `frontend/src/Hmi.jsx` made the same
 call already, for its own reasons; this client's first draft (2026-10-08)
 ported the original's 4 buttons anyway without checking that against
 this project's actual control model, then removed them once that was

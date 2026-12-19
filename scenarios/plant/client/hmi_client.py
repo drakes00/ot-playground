@@ -14,7 +14,7 @@ Nozzle/Start/Stop Conveyor buttons — `MOTOR`/`NOZZLE` are recomputed
 unconditionally every 100ms scan from RUN/CONTACT/LEVEL (CLAUDE.md
 constraint #6), so a direct write to either reverts before this
 client's own 1s poll could ever show it (verified: ARCHITECTURE.md §9,
-same transient-write effect `attacks/force_coil_lie.py` demonstrates).
+a plain forced write only shows up transiently).
 `frontend/src/Hmi.jsx` made the same call for its own reasons; `RUN` is
 the only Coil that's a genuine standing operator command here too.
 
@@ -142,8 +142,7 @@ class HMIWindow(Gtk.Window):
         note.set_markup(
             "<span size='small' style='italic'>Motor/Nozzle are computed by the "
             "Soft-PLC every scan (~100ms) from Run/sensors — a manual override "
-            "here would revert before this client's next refresh, same as "
-            "attacks/force_coil_lie.py demonstrates. Run/Stop is the only "
+            "here would revert before this client's next refresh. Run/Stop is the only "
             "standing manual command.</span>"
         )
         note.set_line_wrap(True)

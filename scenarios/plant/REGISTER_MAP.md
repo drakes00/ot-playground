@@ -81,8 +81,7 @@ recomputes `MOTOR`/`NOZZLE` from that table — from scratch, unconditionally.
 ## Reference implementations
 
 `attacks/` in this repo has several working Python scripts built on the
-table above — `stop_all.py`, `deny_stop.py`, `force_coil_lie.py`,
-`disrupt_spawn.py`, `force_maintenance_overflow.py`,
+table above — `stop_all.py`, `deny_stop.py`, `force_maintenance_overflow.py`,
 `force_maintenance_underfill.py`, `force_maintenance_freeze.py`, and the
 read-only `recon.py` — see `attacks/README.md`. Not required reading:
 everything on this page is enough to write your own, in any language,
