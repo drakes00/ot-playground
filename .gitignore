@@ -7,3 +7,6 @@ build/
 scenarios/*/backend/public/
 .venv/
 __pycache__/
+
+# Internal working notes, not part of the public project.
+CLAUDE.md
