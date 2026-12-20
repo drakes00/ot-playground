@@ -32,14 +32,10 @@ class WorldSim {
     // conveyor. Each is `{ position, amount }`, same shape as a bottle
     // minus `fillLevel`'s capacity semantics — it physically sits on the
     // belt, so it travels with it exactly like a bottle does once MOTOR
-    // moves it (added 2026-10-01, Mai's feedback: the puddle staying
-    // fixed at the station forever, even while the belt itself was
-    // moving, didn't match how the bottle-side puddle now behaves — "水
-    // がずっと定位置に固定されてるのがよくわからない"). An array, not a
-    // single scalar, because once it's capable of moving away from the
-    // station, a later spray with nothing there to catch it again starts
-    // a genuinely new puddle rather than extending one that's already
-    // moved on.
+    // moves it. An array, not a single scalar, because once it's capable
+    // of moving away from the station, a later spray with nothing there
+    // to catch it again starts a genuinely new puddle rather than
+    // extending one that's already moved on.
     this.floorPuddles = [];
   }
 
@@ -102,13 +98,9 @@ class WorldSim {
         // that excess off as it's actually jostled along the belt —
         // gated on MOTOR specifically, the same condition that moves it
         // at all, so a bottle sitting motionless (RUN=0, or simply
-        // waiting at the station) never loses any, matching Mai's own
-        // framing (2026-10-01: water only travels, or drains, when the
-        // belt itself is actually moving it — "レーンが動いた時にボトル
-        // によって水もある程度動くはずなのに水の量が減っていない").
-        // Floored at BOTTLE_CAPACITY, never below: this drains the
-        // spilled-over excess, not the bottle's own legitimately-held
-        // contents.
+        // waiting at the station) never loses any. Floored at
+        // BOTTLE_CAPACITY, never below: this drains the spilled-over
+        // excess, not the bottle's own legitimately-held contents.
         if (b.fillLevel > WORLD.BOTTLE_CAPACITY) {
           b.fillLevel = Math.max(
             WORLD.BOTTLE_CAPACITY,

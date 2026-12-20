@@ -109,12 +109,8 @@ test('advance() with MOTOR and NOZZLE both forced fills the bottle at the statio
   assert.equal(leaving.position, WORLD.STATION_POSITION + WORLD.CONVEYOR_SPEED, 'and it still physically moved, same as any other tick with MOTOR on');
 });
 
-// §6.4 addendum (2026-10-01, Mai's feedback: a puddle that visually
-// travels with a departing overflowing bottle looked odd never losing
-// any volume as it moved — "レーンが動いた時にボトルによって水もある程度
-// 動くはずなのに水の量が減っていない"). An overflowing bottle sloshes
-// off some of its excess as it's actually moved, down to (never below)
-// its own real capacity.
+// §6.4: an overflowing bottle sloshes off some of its excess as it's
+// actually moved, down to (never below) its own real capacity.
 test('overflow drain: an overflowing bottle loses excess fillLevel as MOTOR actually moves it, floored at BOTTLE_CAPACITY', () => {
   const world = new WorldSim();
   world.bottles.push({ position: 10, fillLevel: WORLD.BOTTLE_CAPACITY + 37 });
@@ -188,11 +184,8 @@ test('floor spill does not accumulate once a bottle is present to catch the wate
   assert.equal(world.bottles[0].fillLevel, WORLD.FILL_RATE, 'the water goes into the bottle now, not the floor');
 });
 
-// §6.4 addendum (2026-10-01, Mai's feedback: a floor puddle staying fixed
-// at the station forever, even while MOTOR was actually running, didn't
-// match how the bottle-side puddle already travels with the belt — "水が
-// ずっと定位置に固定されてるのがよくわからない"). A floor puddle sits on
-// the belt itself, so it rides along exactly like a bottle does.
+// §6.4: a floor puddle sits on the belt itself, so it rides along
+// exactly like a bottle does while MOTOR is on.
 test('floor puddle travel: an existing floor puddle moves with the belt while MOTOR is on, same as a bottle would', () => {
   const world = new WorldSim();
   world.advance({ MOTOR: false, NOZZLE: true }); // creates a puddle at the station

@@ -1,8 +1,7 @@
 # Car scenario (CAN bus) — Architecture
 
-Status: draft, 2026-12-14. No code exists yet. This document covers the
-simulator only (the normal, unattacked car and its CAN bus). Attacks are
-out of scope here, as they are for the bottle plant.
+This document covers the simulator only (the normal, unattacked car and
+its CAN bus).
 
 ## 1. Overview
 

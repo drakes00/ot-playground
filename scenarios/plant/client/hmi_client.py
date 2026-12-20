@@ -2,31 +2,24 @@
 """Operator client: a standalone GTK3 Modbus client against this
 project's Modbus TCP server, independent of the React frontend.
 
-This is the Linux-native counterpart to the original VirtuaPlant's
-`hmi.py` (../../virtuaplant/plants/bottle-filling/hmi.py) — rebuilt
-against this project's actual register map (Coils/Discrete Inputs,
-ARCHITECTURE.md §4) instead of the original's single holding-register
-block, and reading/writing over real Modbus TCP exactly like
-`attacks/` does, not through a private in-process API.
+Reads and writes the real register map (Coils/Discrete Inputs,
+ARCHITECTURE.md §4) over real Modbus TCP, not through a private
+in-process API. See `operator_cli.py` for a headless terminal
+equivalent with the same functionality.
 
-Unlike the original `hmi.py`, this has no manual Open/Close
-Nozzle/Start/Stop Conveyor buttons — `MOTOR`/`NOZZLE` are recomputed
-unconditionally every 100ms scan from RUN/CONTACT/LEVEL (CLAUDE.md
-constraint #6), so a direct write to either reverts before this
-client's own 1s poll could ever show it (verified: ARCHITECTURE.md §9,
-a plain forced write only shows up transiently).
-`frontend/src/Hmi.jsx` made the same call for its own reasons; `RUN` is
-the only Coil that's a genuine standing operator command here too.
+`MOTOR`/`NOZZLE` have no manual Open/Close Nozzle/Start/Stop Conveyor
+buttons here: they are recomputed unconditionally every 100ms scan from
+RUN/CONTACT/LEVEL (CLAUDE.md constraint #6), so a direct write to
+either reverts before this client's own 1s poll could ever show it
+(ARCHITECTURE.md §9.1). `RUN` is the only Coil that is a genuine
+standing operator command.
 
-It also adds something the original never had and `Hmi.jsx` still
-doesn't: buttons to clear `MOTOR_MAINTENANCE`/`NOZZLE_MAINTENANCE`
-(ARCHITECTURE.md §6.4) — unlike MOTOR/NOZZLE, the scan loop never
-re-asserts these, so a write here genuinely sticks. Until now the only
-way to clear them was `attacks/reset_maintenance.py` — a raw,
-unauthenticated Modbus write indistinguishable from what an attacker
-could do, not a model of legitimate incident recovery. A confirmation
-dialog plus a timestamped action log (`operator_actions.log`, printed
-to stdout too) gets this prototype a bit closer to that.
+Buttons to clear `MOTOR_MAINTENANCE`/`NOZZLE_MAINTENANCE`
+(ARCHITECTURE.md §6.4) are also provided — unlike MOTOR/NOZZLE, the
+scan loop never re-asserts these, so a write here genuinely sticks. A
+confirmation dialog plus a timestamped action log
+(`operator_actions.log`, printed to stdout too) record who cleared one
+and when.
 
 **`--secure`** switches this client onto mbaps (ARCHITECTURE.md §6.3,
 `secureModbusServer.js`/:802) instead of the plain, unauthenticated
@@ -38,8 +31,7 @@ certs directory if needed. This doesn't change *what* this client can
 do (mbaps authenticates identity, not the maintenance Coils
 specifically — any Operator-certified client can still write them,
 same as it could write RUN) — it changes *how* the connection itself is
-authenticated, closing the "still unauthenticated" half of the
-audit-log gap described above.
+authenticated.
 """
 
 import argparse
@@ -72,11 +64,8 @@ def _markup(value_label, text, color):
 
 
 def _log_action(message):
-    """Timestamped audit trail for every write this client makes — the
-    gap `attacks/reset_maintenance.py`'s own docstring calls out
-    (clearing a maintenance Coil otherwise leaves no record of who did
-    it or when, indistinguishable from an attacker's write).
-    """
+    """Timestamped audit trail for every write this client makes, so
+    clearing a maintenance Coil leaves a record of who did it and when."""
     line = f"[{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {message}"
     print(line)
     try:
@@ -247,7 +236,7 @@ def main():
 
     port = args.port if args.port is not None else (MODBUS_SECURITY_PORT if args.secure else MODBUS_PORT)
 
-    app = Gtk.Application(application_id="org.virtuaplant.web.operatorclient")
+    app = Gtk.Application(application_id="org.otplayground.operatorclient")
 
     def on_activate(app):
         win = HMIWindow(args.host, port, secure=args.secure, certs_dir=args.certs_dir)

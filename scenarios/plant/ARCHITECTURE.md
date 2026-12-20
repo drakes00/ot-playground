@@ -221,7 +221,7 @@ system is boolean:
 
 ## 5. Communication Protocols
 
-### 5.1 Modbus TCP (external clients / attack scripts)
+### 5.1 Modbus TCP (external clients)
 
 Standard Modbus TCP (MBAP header + PDU). Primary function codes in use:
 Read/Write Coils (FC 1/5/15), Read Discrete Inputs (FC 2).
@@ -345,10 +345,10 @@ needing any identity at all.
 
 - **What's detected:** a burst of writes to `RUN` within a short window.
   A human operator clicking Run/Stop on the HMI writes it at most once
-  every few seconds; a flood attack (`attacks/deny_stop.py`, which writes
-  `RUN=1` in a tight loop to override any Stop command within one scan,
-  §9.1) writes it dozens of times per second. That gap is wide enough to
-  use a simple threshold rather than anything statistical.
+  every few seconds; a client flooding `RUN=1` in a tight loop to
+  override any Stop command within one scan writes it dozens of times
+  per second. That gap is wide enough to use a simple threshold rather
+  than anything statistical.
 - **Mechanism (`backend/src/softPlc.js`):** `setCoil()` counts `RUN`
   writes seen since the last tick. Each `tick()` rolls that count into a
   fixed-length window (`TAMPER_DETECTION.RUN_WRITE_WINDOW_TICKS`, 10
@@ -420,20 +420,16 @@ certificate driving per-request authorization.
   completing the TLS handshake (it only rejects a cert that fails to
   verify) — `socket.authorized` has to be checked explicitly in the
   connection handler, with the socket destroyed if it's false.
-- **The honest limit of this protection** (`attacks/mbaps_demo.py`
-  demonstrates all three cases against a live server): an uncredentialed
-  attacker and a `Viewer` both fail to write at all. An authenticated
-  `Operator` flooding `RUN` — i.e. `deny_stop.py`'s attack, just run with
-  valid Operator credentials — still gets through every single write,
-  because mutual TLS answers *who* is writing, not *how often*. That gap
-  is exactly what §6.2's `tamperWarning` (a write-rate signal, not an
-  identity check) is for — the two protections are complementary, not
-  redundant, and neither one alone stops both problems.
-- **`attacks/deny_stop_authenticated.py`** demonstrates the "honest
-  limit" bullet above as a live attack rather than a single write: floods
-  `RUN=1` against `:802` using a valid `Operator` certificate,
-  continuously. Every write is accepted at the Modbus level (mbaps has
-  nothing to say about a legitimately-authenticated client's write rate),
+- **The honest limit of this protection:** an uncredentialed client and a
+  `Viewer` both fail to write at all. An authenticated `Operator` flooding
+  `RUN` still gets through every single write, because mutual TLS answers
+  *who* is writing, not *how often*. That gap is exactly what §6.2's
+  `tamperWarning` (a write-rate signal, not an identity check) is for —
+  the two protections are complementary, not redundant, and neither one
+  alone stops both problems. A client with a valid `Operator` certificate
+  flooding `RUN=1` against `:802` is accepted at the Modbus level every
+  time (mbaps has nothing to say about a legitimately-authenticated
+  client's write rate),
   and the `tamperWarning` banner fires anyway, because it counts RUN
   writes on the shared register state regardless of which port or
   identity they arrived through — concrete proof that the two
@@ -442,350 +438,94 @@ certificate driving per-request authorization.
 
 ### 6.4 Maintenance Mode (force I/O-style actuator override)
 
-An **opt-in, per-variable bypass** of §6.1's scan-cycle re-assert,
-modeling a real PLC's maintenance/force-I/O feature: a function that lets
-an engineer — or, on an unauthenticated network, an attacker — freeze an
-output at a forced value instead of letting the scan cycle keep
-recomputing it. Motivated by a supervisor-requested attack scenario
-(Maxime Puys, 2026-09-25 progress meeting: `NOZZLE` held on with the rest
-of the line off, overflowing a bottle at the station — a real ICS
-incident pattern) that turned out not to be reproducible under the
-existing design (§6.1's unconditional re-assert reverts a forced
-`MOTOR`/`NOZZLE` value within one scan, and the World Simulation
-hard-capped `fillLevel` regardless of how long `NOZZLE` held). Confirmed
-with Puys (2026-09-30) as the direction to build, having also been
-independently suggested by Tomiyama-sensei (LIMOS) the same week, citing
-Stuxnet's abuse of a real PLC's force-I/O mode as the reference case.
+An opt-in, per-variable bypass of §6.1's scan-cycle re-assert, modeling a
+real PLC's maintenance/force-I/O feature: two Coils, `MOTOR_MAINTENANCE`
+and `NOZZLE_MAINTENANCE` (§4). While a variable's maintenance flag is
+true, `tick()` skips overwriting that Coil with `computeOutputs()`'s
+value for the scan — whatever was last written via `setCoil()` simply
+stays. Turning the flag back off resumes the normal re-assert on the
+very next tick; the state machine keeps no memory beyond its current
+inputs.
 
-- **Why per-variable, not global:** `RUN` already isn't re-asserted by
-  the scan cycle (§6.1), so it needs no maintenance-mode concept of its
-  own — only `MOTOR`/`NOZZLE`, the computed outputs, are ever subject to
-  being overwritten. A single global "maintenance mode" flag would either
-  do nothing useful for `RUN` or force both actuators into the same
-  on/off state at once, which doesn't match a real per-point force-I/O
-  feature.
-- **Mechanism (`softPlc.js`):** two new Coils, `MOTOR_MAINTENANCE` /
-  `NOZZLE_MAINTENANCE` (§4). When a variable's maintenance flag is true,
-  `tick()` skips overwriting that Coil with `computeOutputs()`'s value
-  for this scan — whatever was last written via `setCoil()` (by the HMI,
-  an attack script, or anything else) simply stays. Turning the flag back
-  off resumes the normal step-3 re-assert on the very next tick, with no
-  special transition handling needed — the state machine has no memory
-  beyond its current inputs, same as today.
-- **Attack shape this enables:** a genuine two-step force-I/O attack —
-  write `NOZZLE_MAINTENANCE=1`, then write `NOZZLE=1` — rather than the
-  single momentary write §6.1 already allows (which self-heals within
-  ≤100ms). This is the mechanism the original overflow request actually
-  needed, and it's exposed on the plain, unauthenticated `:502` server
-  like everything else (CLAUDE.md constraint #1) — maintenance mode is
-  part of the attack surface, not a protected feature.
-- **Physical consequence (`worldSim.js`):** `advance()`'s fill step drops
-  its `Math.min(WORLD.BOTTLE_CAPACITY, ...)` clamp, so `fillLevel` can now
-  exceed capacity for real. This is inert under normal operation — the
-  state machine already turns `NOZZLE` off as soon as `LEVEL` trips (§6
-  state table), so `fillLevel` never gets the chance to run past
-  `BOTTLE_CAPACITY` through the ordinary control path. It only becomes
-  observable once `NOZZLE_MAINTENANCE` holds `NOZZLE` on past that point,
-  which is exactly the scenario being modeled.
-- **Overflow drain, added 2026-10-01 (Mai's feedback: once the puddle
-  visually travels with a departing overflowing bottle, §Visibility
-  below, it looked wrong that the amount never decreased — "レーンが動
-  いた時にボトルによって水もある程度動くはずなのに水の量が減っていな
-  い"):** `advance()`'s move step now also drains a moving bottle's
-  `fillLevel` by `WORLD.OVERFLOW_DRAIN_RATE` per tick, but only the
-  portion above `BOTTLE_CAPACITY` (floored there, never below — this
-  drains the spilled excess, not the bottle's legitimately-held
-  contents) and only while `MOTOR` is actually moving it. A motionless
-  overflowing bottle (e.g. sitting at the station mid-attack, `RUN=0`)
-  loses nothing — explicitly confirmed with Mai as the desired real
-  simulation behavior, not just a frontend decoration, since she wanted
-  this gated on actual physical movement the same way the puddle's own
-  travel is.
-- **Visibility (frontend):** `WorldView.jsx` clamps its fill-bar
-  rendering to `[0, 1]` of capacity, so the bar itself never draws taller
-  than the bottle. Overflow is instead surfaced as: (1) a small circle
-  falling from the bottle's own mouth (its top edge) down to the lane,
-  looping while `overflowing && NOZZLE` both hold — gated on live
-  `NOZZLE`, not just `overflowing`, since `fillLevel` never resets once a
-  bottle has overflowed and the drip must stop once `NOZZLE` genuinely
-  closes, even though the puddle it already left behind correctly stays;
-  and (2) small water-drop circles (`laneDrops()`) on the lane, sitting
-  right on the conveyor's own top surface (`PUDDLE_BASE_Y`) rather than
-  its vertical middle. Every drop stays a fixed small radius
-  (`LANE_DROP_R`) regardless of amount — only the *count* grows, capped
-  at `MAX_LANE_DROPS` purely for rendering cost, never for visual size.
-  `laneBounds()` computes how far the puddle may spread before reaching a
-  neighboring bottle on either side. When there's room, drops spread
-  outward from the source at `LANE_DROP_SPACING` intervals; when boxed in
-  by bottles on both sides, `laneDrops()` instead distributes the same
-  count of drops *evenly across the whole available gap* rather than
-  clamping outward-spreading drops to the two edges — the latter put
-  nearly everything at just the two edges, reading as water stuck to
-  each bottle's *side* rather than a puddle actually filling the space
-  between them. Settled drops also get a slow, staggered "breathing"
-  pulse (`water-drop-idle`) so the puddle doesn't read as frozen once
-  placed, and the falling drip's animation duration is pinned to `2 *
-  SCAN_INTERVAL_MS` (a CSS custom property set from that real constant)
-  so its pace reads as connected to how fast water actually arrives,
-  rather than an arbitrary decorative speed. The puddle and the falling
-  drip are gated independently, not together (reversed 2026-10-01 from
-  an earlier version where both shared one `atStation` gate — see below):
-  the drip is gated on `atStation` (the same `STATION_POSITION ±
-  CONVEYOR_SPEED / 2` window `worldSim.js`'s `_bottleAtStation()` uses),
-  since the nozzle is a fixed fixture and can only actually be dripping
-  onto whatever bottle currently sits under it; the puddle itself is NOT
-  — `fillLevel` travels with a bottle once it leaves the station and
-  never resets, and per Mai's direction (2026-10-01: "普通に現実的に考え
-  て水もレーンと一緒に移動するべきでしょ" / "ノズルから今現在溢れてる水
-  はその場にあり続ける" — the puddle, physically sitting on the belt,
-  should travel with the bottle, while the actively-dripping water stays
-  at the nozzle's fixed spot) a puddle that has already formed should
-  keep traveling with the bottle that spilled it, not disappear once
-  that bottle leaves the station window. This is a direct reversal of an
-  earlier same-day version, where a stale-puddle bug (found live,
-  2026-09-30 — a puddle rendered under whichever *different* bottle later
-  happened to pass through the station's fixed window, because the
-  layout was still computed in absolute, un-cached coordinates at the
-  time) had been fixed by gating puddle existence on `atStation` too.
-  That bug was actually about the puddle being pinned to a fixed pixel
-  position rather than to the correct bottle; now that `laneDrops()`
-  returns offsets *relative* to the bottle's own `centerX` (cached as
-  `dx`, re-applied to the bottle's current, moving `centerX` on every
-  render — see `stableLaneDrops()`'s comment in `WorldView.jsx`), the
-  puddle rides along with the right bottle automatically, so the
-  `atStation` gate is no longer needed to prevent that and can be
-  reserved for the drip alone. Since puddle existence is no longer
-  limited to the single narrow `atStation` window, more than one bottle
-  can be overflowing at once (one still carrying an old puddle down the
-  belt, another freshly overflowing at the station) — each now gets its
-  own position cache, keyed by its index in the `bottles` array, rather
-  than the single shared cache a single-bottle-at-a-time design could
-  get away with.
+- **Why per-variable, not global:** `RUN` is never re-asserted by the
+  scan cycle (§6.1) and needs no maintenance concept of its own — only
+  `MOTOR`/`NOZZLE`, the computed outputs, are ever subject to being
+  overwritten. A single global flag would either do nothing for `RUN` or
+  force both actuators into the same state at once, unlike a real
+  per-point force-I/O feature.
+- **Exposure:** maintenance mode is exposed on the plain, unauthenticated
+  `:502` server like every other Coil (constraint #1) — it is part of the
+  simulated plant's normal register set, not a protected feature.
+- **Physical consequence (`worldSim.js`):** `advance()`'s fill step has
+  no `fillLevel` clamp at `BOTTLE_CAPACITY`, so a bottle can hold more
+  than its nominal capacity if `NOZZLE` stays on past that point. Under
+  ordinary operation this never happens — the state machine turns
+  `NOZZLE` off as soon as `LEVEL` trips (§6 state table) — so it is only
+  observable while `NOZZLE_MAINTENANCE` holds `NOZZLE` on regardless.
+- **Overflow drain:** while `MOTOR` is moving a bottle, `advance()`
+  drains the portion of its `fillLevel` above `BOTTLE_CAPACITY` by
+  `WORLD.OVERFLOW_DRAIN_RATE` per tick, floored at `BOTTLE_CAPACITY` (the
+  bottle's legitimately-held contents are never touched). A motionless
+  bottle (e.g. `RUN=0`) loses nothing.
+- **A false-positive guard:** `fillLevel` can briefly exceed
+  `BOTTLE_CAPACITY` by up to one `FILL_RATE` increment under perfectly
+  normal operation, since `LEVEL` for a given scan reflects the
+  *previous* scan's `fillLevel` (`getSensors()` runs before that scan's
+  `advance()`, §3.2.1). That overshoot self-corrects on the next scan and
+  is not an overflow, so the frontend's overflow rendering triggers on
+  `fillLevel > BOTTLE_CAPACITY + FILL_RATE`, a threshold only a sustained
+  force can cross.
+- **Floor spill:** `NOZZLE_MAINTENANCE` holding `NOZZLE` open does not
+  require a bottle at the station — with none present, `worldSim.js`
+  sprays onto the floor instead, tracked as `floorPuddles`, an array of
+  `{ position, amount }`. This only happens under a maintenance-mode
+  force: ordinary operation never has `NOZZLE` true without `CONTACT`
+  also true.
+- **Scope:** only `MOTOR`/`NOZZLE` (Coils). The Discrete Inputs
+  (`LEVEL`/`CONTACT`) have no maintenance override — a faulty/lying
+  sensor is a different mechanism from a forceable output and isn't
+  modeled here.
 
-  This design went through many rejected/reset rounds live with Mai
-  before landing here (an all-red fill, animated drip marks, a spreading
-  multi-blob cluster, single growing puddle shapes, and — after this
-  version's own first pass — a vertically-stacking pool that read as
-  water stuck to a bottle's side) — see `CLAUDE.md`'s 2026-09-30 dated
-  work log for the full iteration history and each specific rejection
-  reason, worth reading before changing this again. Two more from the
-  very long end of that same session: enough overflow in a bounded gap
-  packed hundreds of overlapping small circles close enough together
-  that the whole cluster visually read as one solid filled shape anyway
-  (`MIN_DROP_SPACING` now enforces a minimum center-to-center distance
-  within a row; once a row is packed that densely, further overflow
-  spills into additional rows — see the 2026-10-01 entry further below
-  for why this replaced an earlier radius-growth signal). And an
-  evenly-spaced row of
-  drops spanning a wide-open gap (nothing nearby to bound it) read as an
-  artificial, mechanical grid rather than real spilled water — a small
-  deterministic `jitter()` now perturbs each drop's position, scaled to a
-  safe fraction of its own slot so it can never reintroduce the
-  overlap problem the spacing fix above just solved.
+**Overflow and floor-puddle rendering (`WorldView.jsx`).** `WorldView.jsx`
+clamps the fill-bar itself to `[0, 1]` of capacity; overflow is shown
+instead as a drip falling from the bottle's mouth (or the nozzle tip, for
+a floor puddle) while `NOZZLE` is on, plus small water-drop circles
+(`laneDrops()`) sitting on the conveyor's own surface. Every drop is a
+fixed small radius; only the drop count grows with the overflow amount,
+capped at `MAX_LANE_DROPS` purely for rendering cost.
 
-  One more, found into 2026-10-01 after an exceptionally long
-  investigation (see `CLAUDE.md`): `laneDrops()` is a pure function of
-  `(amount, centerX, bounds)`, and `bounds` comes from whichever bottles
-  currently happen to be near the station — recomputed fresh every
-  render, with zero memory of the previous layout. Since bottles keep
-  passing near the station during ordinary operation regardless of
-  whether anything is actually accumulating, the *entire* floor-spill
-  layout kept reshuffling every time a nearby bottle merely moved, even
-  with `floorSpill` sitting perfectly still (e.g. well after an attack
-  had been stopped) — read as "the water keeps moving and coming back,"
-  and it did, literally, just not for any data-driven reason.
-  `stableLaneDrops()` caches the last-computed layout and only
-  recomputes on `amount` growth (`RECOMPUTE_THRESHOLD`) — **a first
-  version also recomputed whenever the cached layout would spill outside
-  the current bounds, which still wasn't the fix**: in ordinary operation
-  `MOTOR` cycles bottles past the station continuously and on its own (a
-  bottle's `LEVEL` sensor autonomously drives it, independent of
-  `NOZZLE_MAINTENANCE`), so bounds narrow and widen on a short repeating
-  cycle whether an attack is running or not. Every narrowing pass
-  legitimately violated the cached layout by that rule and recomputed
-  into a cramped one — the layout never actually settled. Bounds are no
-  longer a recompute trigger in either direction, full stop; a passing
-  bottle may very occasionally overlap a now-stale layout, which is a far
-  smaller problem than a puddle that never holds still. Verified with
-  regression tests covering widening, narrowing, and repeated near/far
-  cycling, all asserting byte-identical drop positions throughout.
-- **A false positive this design has to guard against:** `fillLevel` can
-  briefly exceed `BOTTLE_CAPACITY` by up to one `FILL_RATE` increment
-  under perfectly normal operation, not just under attack — `LEVEL` for a
-  given scan reflects the *previous* scan's `fillLevel` (`worldSim.js`'s
-  `getSensors()` runs before that scan's `advance()`, §3.2.1), so the one
-  scan that finally pushes a bottle from just-under to just-over capacity
-  still had `NOZZLE` on. That overshoot self-corrects on the very next
-  scan (`LEVEL` trips, `NOZZLE` turns off) and isn't an attack, so the
-  overflow visual triggers on `fillLevel > BOTTLE_CAPACITY + FILL_RATE`,
-  not any excess at all — a threshold only a *sustained* force (held open
-  scan after scan) can cross.
-- **Scope, deliberately narrow for this pass:** only `MOTOR`/`NOZZLE`
-  (Coils). The Discrete Inputs (`LEVEL`/`CONTACT`) are a different threat
-  category — a genuinely faulty/lying sensor, not a forceable output —
-  and stay out of scope here per Puys' 2026-09-28 reply (the earlier
-  `DISCRETE_INPUT` request is no longer mandatory). May be revisited
-  separately if a future attack scenario specifically needs sensor-side
-  deception.
-- **Floor spill, an addendum caught during review:** `NOZZLE_MAINTENANCE`
-  holding `NOZZLE` open doesn't require a bottle to be at the station —
-  with none present, `worldSim.js` sprays onto the floor instead
-  (a floor puddle — see below — rather than silently doing nothing).
-  Only reachable under a maintenance-mode force: ordinary operation
-  never has `NOZZLE` true without `CONTACT` also true, since the state
-  machine's `FILLING` state requires it, so unlike the bottle case
-  there's no one-tick false-positive to guard against here — any floor
-  puddle existing at all is already attack-only.
-- **Floor puddles travel with the belt too (2026-10-01, Mai's feedback):**
-  originally a single scalar accumulator (`floorSpill`) with no
-  position, rendered permanently fixed under the nozzle — which looked
-  wrong once the bottle-side puddle started traveling with a departing
-  bottle (the section above): "水がずっと定位置に固定されてるのがよく
-  わからない." A floor puddle physically sits on the belt's own surface
-  exactly like a bottle sits on top of it, so it should travel under the
-  same condition. `worldSim.js` now tracks `floorPuddles`, an array of
-  `{ position, amount }` (`getState()`/`state_update`'s `floorPuddles`
-  field, replacing the old scalar `floorSpill`) — `advance()`'s move step
-  advances each one's `position` by `CONVEYOR_SPEED` under `MOTOR`,
-  exactly like a bottle, and the discharge step drops any that exit past
-  `CONVEYOR_LENGTH`, also exactly like a bottle. An array rather than a
-  single value because a puddle that can now move away from the station
-  means a later spray with nothing there to catch it starts a genuinely
-  new puddle (`_floorPuddleAtStation()`, mirroring `_bottleAtStation()`)
-  rather than reaching back into one that's already moved on. Rendered
-  the same way as the bottle case above — a drip falling from the nozzle
-  tip (there's no bottle mouth to fall from here) plus spreading small
-  water-drop circles per puddle, each now anchored at that puddle's own
-  (potentially moving) position via the same relative-`dx` caching the
-  bottle puddles use, instead of a single fixed anchor at the station.
-  The falling drip itself stays pinned to the nozzle's fixed position
-  regardless (same split as the bottle case: existing puddles travel,
-  but water landing right now always lands at the nozzle).
-- **Overflow growth must never plateau, 2026-10-01:** the radius-growth
-  "still accumulating" signal above (`MIN_DROP_SPACING`/old
-  `SATURATED_DROP_MAX_R`) was itself Mai's next complaint — "ある程度の
-  量になると増えなくなる" (once it reaches a certain amount, it stops
-  increasing). The honest cause: an asymptotic approach to ANY fixed
-  cap is, by construction, eventually imperceptible no matter how the
-  curve is tuned — the bug wasn't the specific curve, it was having a
-  cap at all. Asked how she pictured the overflow actually escaping once
-  a gap between bottles fills up, she confirmed: it should spill out
-  past the lane's own edges (front/back), the way a real puddle
-  overflowing a bounded trough spills over its sides. `laneDrops()`'s
-  boxed-in branch now stacks genuinely additional ROWS once
-  `maxFittingDrops` (the row's own capacity) is exceeded, rather than
-  growing each existing drop's radius — a hard linear addition
-  (`rowIndex = Math.floor(i / maxFittingDrops)`) with no ceiling short
-  of `MAX_LANE_DROPS` (a pure rendering-cost safety net, not a visual
-  cap). Every row beyond the first grows `dy` only in ONE direction
-  (below the belt, via `OVERFLOW_ROW_OFFSET`/`OVERFLOW_ROW_GAP`) rather
-  than alternating above and below it: going the other way (upward,
-  toward where bottles are drawn) risks exactly the earlier-rejected
-  "water climbing the bottle's own side" look (§ above, the
-  vertically-stacking pool from the 2026-09-30 session) — reading
-  unambiguously as spilling off the conveyor's edge avoids that entirely.
-  A single-row amount still spreads edge-to-edge across the whole
-  available gap using its own count as the column count (reproducing the
-  pre-existing single-row behavior exactly); only once there's genuine
-  overflow into a second row do all rows switch to sharing the same
-  fixed `maxFittingDrops` columns, so rows stack directly on top of each
-  other instead of each independently re-spreading at a different
-  column count. Verified: existing tests reworked to check spacing
-  *within* each row rather than across all drops regardless of row (two
-  drops in different rows are already far apart vertically, so their
-  horizontal distance alone says nothing about overlap), plus a new test
-  confirming strictly more distinct rows exist at an extreme overflow
-  amount than at a moderate one — directly exercising the "never stops
-  growing" property rather than just its absence of a specific old bug.
-- **A lone puddle's spread stays local, 2026-10-05:** `laneBounds()`
-  defaults `minX`/`maxX` to the conveyor's own far edges when there's no
-  real neighboring bottle on a side, and the boxed-in row-stacking above
-  used that directly — so a large enough amount with no actual neighbor
-  spread evenly across the ENTIRE conveyor, including right next to
-  totally unrelated bottles several spawn-intervals away (found live,
-  screenshot-verified by Mai: belt stopped, one bottle actually
-  overflowing). `laneDrops()` now also clamps to a fixed
-  `LOCAL_SPREAD_HALF_WIDTH` (90px, the same scale bottles normally spawn
-  apart) centered on the puddle's own position, taking whichever bound is
-  tighter — a real close neighbor still squeezes it correctly, but an
-  absent one no longer lets it sprawl across the belt. The "never stop
-  growing" row-stacking above is unaffected: it still keeps adding rows
-  for any amount, just within this bounded width.
-- **`MOTOR_MAINTENANCE`'s own attack, 2026-10-05 — underfilling, not
-  overfilling:** symmetric to the `NOZZLE_MAINTENANCE` overflow attack
-  above, but for product *quality* rather than quantity, and a closer
-  real-world match to Stuxnet than the overflow attack is: Stuxnet didn't
-  just flip an actuator, it manipulated Natanz's centrifuge rotor speed
-  to degrade the *grade* of the uranium actually produced, while
-  replaying 21 seconds of recorded normal sensor values back to operators
-  so nothing looked wrong ("To Kill a Centrifuge",
-  cyber-peace.org/wp-content/uploads/2013/06/To-kill-a-centrifuge.pdf).
-  `attacks/force_maintenance_underfill.py` reproduces that shape here:
-  engages `MOTOR_MAINTENANCE` and continuously forces `MOTOR=1`,
-  overriding the state machine's normal MOTOR=false-while-`FILLING`
-  behavior that holds a bottle still long enough to fill. Doesn't touch
-  `RUN` directly — but `MOTOR_MAINTENANCE` means `RUN` loses all effect
-  on `MOTOR` for as long as this runs: `RUN` itself still reads
-  correctly, but an operator's Stop button silently stops doing anything
-  to the belt (Mai, testing live, 2026-10-05 — confirmed against
-  `softPlc.js`'s `tick()`: `MOTOR_MAINTENANCE` skips its re-assert line
-  unconditionally, so a freshly-computed `MOTOR: false` from `RUN=0` is
-  never applied). Not perfectly stealthy, then — an operator who actually
-  presses Stop and watches the belt would notice — but `RUN`/the HMI's
-  own displayed state never lies, and the degraded product is the
-  primary, harder-to-notice effect. The station's sensor window
-  (`worldSim.js`'s
-  `_bottleAtStation()`) is exactly one `CONVEYOR_SPEED` step wide (§3.2),
-  so under this attack every bottle gets dragged out after exactly one
-  scan's `FILL_RATE` — `LEVEL` never trips once, no matter how many
-  bottles pass through. This is also the first attack to actually reach
-  the MOTOR-and-NOZZLE-both-true case the physics engine's `advance()`
-  previously only guarded against in a comment (fixed 2026-10-05, found
-  by code review of the `NOZZLE_MAINTENANCE` overflow work before this
-  attack existed): `computeOutputs()` alone never sets both true in the
-  same tick, but independently forcing `MOTOR_MAINTENANCE` while the
-  state machine's own `FILLING` state sets `NOZZLE=1` does exactly that.
-  `advance()` now snapshots which bottle is at the station *before* the
-  move step runs, so the fill always lands on the right one even as it's
-  simultaneously being dragged away. Verified end-to-end (not just
-  predicted): `backend/test/worldSim.test.js` drives `SoftPlc` and
-  `WorldSim` together the same way `server.js` wires them and confirms
-  `LEVEL` never trips across many simulated bottles, each picking up some
-  water but never a full load.
-- **A third maintenance-mode attack, 2026-10-07 — freeze, an
-  availability failure rather than quantity or quality:** Mai asked what
-  attacks are actually realistic in the field before picking this
-  direction, and settled on TRITON/TRISIS (2017, a Saudi petrochemical
-  plant) as the precedent: that attack targeted a Safety Instrumented
-  System's own automatic corrective reaction (the trip that would
-  otherwise shut the process down once a monitored condition went
-  unsafe), not a process actuator directly.
-  `attacks/force_maintenance_freeze.py` reproduces that shape
-  structurally — not by disabling a safety trip specifically, since this
-  plant doesn't model one, but by disabling the state machine's own
-  routine corrective action instead: engages `MOTOR_MAINTENANCE` and
-  continuously forces `MOTOR=0`, the mirror image of the underfill
-  attack above. A bottle that finishes filling would normally be moved
-  away immediately (§6's `CONTACT && LEVEL` -> `IDLE` -> `MOTOR=true`
-  transition); with the re-assert suspended, it never moves, and
-  `worldSim.js` only spawns a replacement bottle while `MOTOR` is on, so
-  the entire line freezes solid rather than just jamming at the station.
-  Same `RUN`-blindness as the other two maintenance-mode attacks —
-  `RUN` is never written, so it keeps reading exactly as the operator
-  left it, and this attack is therefore completely invisible to
-  `tamperWarning` (§6.2), which only watches `RUN` write-rate. Honesty
-  check, matching the underfill attack's own caveat: this is *not*
-  stealthy the way underfill is — a motionless, full bottle is plainly
-  visible in the frontend's World View. What's hidden is specifically
-  which register would betray it to anything monitoring Modbus traffic
-  alone: none of them do, since `RUN` never moves and
-  `MOTOR_MAINTENANCE` isn't watched by anything. Verified end-to-end
-  (not just predicted): `backend/test/worldSim.test.js` seeds a bottle
-  already full at the station and confirms it never moves and no
-  replacement ever spawns across many simulated ticks, plus a live
-  check against a running server (a real bottle filled normally, then
-  froze in place with `LEVEL`/`CONTACT`/`RUN` all unchanged for 2s of
-  forced ticks, zero new `CONTACT` pulses).
+- Both a bottle's puddle and a floor puddle travel with the belt: a
+  bottle's `fillLevel` (and the puddle it already spilled) moves with the
+  bottle itself, and a floor puddle's `position` advances under `MOTOR`
+  exactly like a bottle does, so a later spray with nothing at the
+  station starts a new puddle instead of reaching into one that has
+  already moved on. The falling drip itself always stays pinned to its
+  fixed source (the bottle's mouth or the nozzle tip): existing puddles
+  travel, but water landing right now always lands at the source.
+- `laneDrops()` returns each drop as an offset relative to its puddle's
+  own position, cached (`stableLaneDrops()`) and only recomputed when the
+  overflow amount changes enough to need a different drop count — not on
+  every render, so an unrelated nearby bottle moving does not reshuffle
+  an already-placed puddle.
+- `laneBounds()` computes how far a puddle may spread before reaching a
+  neighboring bottle, clamped to a fixed local half-width when there is
+  no real neighbor, so an isolated puddle never sprawls across the whole
+  conveyor. When there is room, drops spread outward from the source;
+  when boxed in between two bottles, the same drop count is distributed
+  evenly across the available gap instead. Once a gap's first row of
+  drops is full, further overflow stacks additional rows below the belt
+  (never above it, so it reads as spilling off the conveyor's edge) —
+  growth has no cap short of a pure rendering-cost ceiling
+  (`MAX_LANE_DROPS`), so it never visually plateaus.
+
+**Two related attack-surface facts for a Modbus client:** forcing
+`MOTOR_MAINTENANCE` and continuously forcing `MOTOR` overrides the state
+machine's normal behavior of holding a bottle still long enough to fill
+it, so bottles leave the station without `LEVEL` ever tripping; and `RUN`
+keeps reading exactly as last written by anything that touches it
+regardless of either maintenance Coil, so `tamperWarning` (§6.2), which
+only watches `RUN` write-rate, has no visibility into either maintenance
+Coil's effect.
 
 ## 7. Deployment (Docker)
 
@@ -814,8 +554,8 @@ on, so no extra port or process is needed for the frontend.
 - The browser (HMI, `frontend/src/Hmi.jsx`) never speaks Modbus at all,
   secure or plain — it only ever talks WebSocket to this same container
   (§3.4/§5.2). `:502`/`:802` exist purely for external Modbus clients
-  (the `attacks/` scripts, the `client/` GTK prototype), not for the
-  web UI.
+  (`client/`'s GTK and headless clients, or any client a student writes),
+  not for the web UI.
 - Single-container deployment is the current plan; splitting into multiple
   containers (e.g. one per simulated device, mirroring the original's
   five-server topology) is a possible future option but not required.
@@ -839,69 +579,26 @@ Raspberry Pi). This motivates keeping the implementation compact and
 avoiding heavyweight dependencies where reasonably possible, throughout
 the stack — not just in the control logic.
 
-## 9. Attack Scripts & Known Limitations
+## 9. Design decisions and known limitations
 
-### 9.1 Attack Scripts (`attacks/`)
+### 9.1 Coils and Discrete Inputs are kept genuinely separate
 
-The original `attacks/` scripts (Python 2) don't run as-is, but more
-importantly, 3 of the 4 (`move_and_fill.py`, `never_stop.py`,
-`stop_and_fill.py`) depended on writing directly to `LEVEL`/`CONTACT`
-(sensor spoofing). That only worked because the original `modbus.py`
-backs Coils/Discrete Inputs/Holding Registers/Input Registers with the
-*same* shared `ModbusSequentialDataBlock` — so a Holding Register write
-(the only write function code the scripts actually use) leaks straight
-through to what a Discrete Input read returns. **This is not a
-Modbus-protocol vulnerability; it's an implementation bug in the
-original server.** The Modbus spec has no write function code that
-targets a Discrete Input at all (05/15 write Coils, 06/16 write Holding
-Registers only) — a real, standards-compliant Modbus device cannot have
-a writable DI, full stop, and staying standards-compliant is the whole
-point of this being a genuine, attackable Modbus TCP target (§3.3).
-Deliberately reintroducing that bug to keep the old scripts working
-would break both that standards-compliance goal and the DI/CO
-separation described in §4.
+`LEVEL`/`CONTACT` are real, read-only Discrete Inputs. The Modbus spec
+has no write function code that targets a Discrete Input at all (05/15
+write Coils, 06/16 write Holding Registers only) — a standards-compliant
+device cannot have a writable DI. Backing every register type with one
+shared memory block (so that a Holding Register write would leak into
+what a Discrete Input read returns) would make this an easier target,
+but a non-compliant one, which defeats the point of a genuine Modbus TCP
+target (§3.3). The DI/Coil separation in §4 is kept exactly for this
+reason.
 
-`LEVEL`/`CONTACT` stay genuine Discrete Inputs. The 3 sensor-spoofing
-scripts are replaced by attacks against the surface that's actually real
-here:
-
-- `stop_all.py` — `RUN=0` flood, a direct port of the original; a
-  legitimate Coil write, works unchanged. Plant halted (DoS).
-- `deny_stop.py` — `RUN=1` flood, replacing `never_stop.py`'s intent.
-  Not sensor spoofing; just out-racing any legitimate Stop command from
-  the HMI, since whichever write lands most recently before the next
-  scan wins. Denial of operator control, not denial of service.
-- Removed 2026-12-19: `force_coil_lie.py` (a `MOTOR`/`NOZZLE` force-write
-  flood) and `disrupt_spawn.py` (a `RUN` on/off toggle flood). Neither
-  was kept for the course. The finding behind the first is still true and
-  is the reason maintenance mode exists: a plain forced write to `MOTOR`
-  or `NOZZLE` has **zero effect on the physical simulation**, because
-  `worldSim.advance()` only ever runs off the value `softPlc.tick()` just
-  freshly computed (§6.1), never off whatever a Modbus write landed
-  mid-scan. The scan cycle overwrites the forced value within 100 ms,
-  leaving only a transient false reading for a client polling that Coil.
-  The maintenance-mode Coils (§6.4) are what make a forced value stick.
-- `force_maintenance_overflow.py` — no original counterpart. Engages
-  `NOZZLE_MAINTENANCE` (§6.4) before forcing `NOZZLE`, so the forced value
-  survives the scan cycle's re-assert instead of reverting like a plain
-  forced write does — this is the actual overflow scenario
-  originally requested (Maxime Puys, 2026-09-25 progress meeting),
-  reproduced for real once the maintenance-mode bypass exists.
-- `recon.py` — read-only reconnaissance, the only one of the five that
-  sends zero writes. Polls all five registers and logs every change with
-  a timestamp, demonstrating that Modbus TCP's lack of authentication
-  makes the entire process observable to anyone who can reach `:502`,
-  with no active attack (and no trace on the plant/operator side)
-  required at all. Complements the four write-based attacks above with
-  the reconnaissance phase that typically precedes them in a real ICS
-  intrusion.
-- `deny_stop_authenticated.py` — the mbaps (§6.3) counterpart to
-  `deny_stop.py`: floods `RUN=1` against `:802` using a valid `Operator`
-  certificate. Demonstrates that mutual TLS answers *who* is writing,
-  not *how often* — every write is accepted at the Modbus level, and
-  only `tamperWarning` (§6.2) catches it, since that check runs on the
-  shared register state regardless of which port or identity a write
-  arrived through.
+A plain write to `MOTOR` or `NOZZLE` has no lasting effect on the
+simulation: `worldSim.advance()` only ever runs off the value
+`softPlc.tick()` just freshly computed (§6.1), never off whatever a
+Modbus write landed mid-scan, so the scan cycle overwrites a forced
+value within 100 ms. The maintenance-mode Coils (§6.4) are the only way
+a forced value on `MOTOR`/`NOZZLE` survives a scan.
 
 ### 9.2 Error Handling & Crash Recovery
 
@@ -929,17 +626,15 @@ safety net — since a few seconds of downtime while Docker restarts the
 container is a better outcome than either staying down until someone
 notices, or continuing to run against state nobody can vouch for.
 
-### 9.3 Attack-Surface Usability
+### 9.3 Attack-Surface Documentation
 
-Standalone attacker-facing documentation exists at `REGISTER_MAP.md`
-(register map, control logic, and what's known to work/not work — no
-design history, unlike this file), aimed at (future) students writing
-their own attack scripts against this simulator.
+`REGISTER_MAP.md` is a standalone reference (register map and control
+logic, no design history) for anyone writing a Modbus client against
+this simulator.
 
-Multi-instance support (letting several students each get their own
-isolated simulator instance) was raised and explicitly deferred as
-speculative — not needed for the current single-instance scope, revisit
-only if an actual multi-student deployment need comes up.
+Each simulator instance is single-tenant: there is no built-in way for
+several clients to get independent, isolated plant state from one
+running container.
 
 ## 10. References
 

@@ -129,16 +129,12 @@ describe('WorldView', () => {
     expect(container.querySelectorAll('.water-drop').length).toBe(0);
   });
 
-  it('keeps showing a puddle under a bottle that has since moved away from the station, since the puddle travels with it (Mai, 2026-10-01)', () => {
+  it('keeps showing a puddle under a bottle that has since moved away from the station, since the puddle travels with it', () => {
     // fillLevel travels WITH the bottle once it leaves the station —
     // worldSim.js never resets it — so a bottle that overflowed once and
     // has since moved on down the conveyor still reads as "overflowing"
-    // wherever it currently sits. Per Mai's direction (2026-10-01,
-    // "普通に現実的に考えて水もレーンと一緒に移動するべきでしょ"), the
-    // puddle it spilled is physically sitting on the belt and should
-    // travel along with it — this reverses an earlier version that
-    // stopped showing the puddle entirely once the bottle left the
-    // station window.
+    // wherever it currently sits. The puddle it spilled is physically
+    // sitting on the belt and should travel along with it.
     const state = {
       RUN: true, MOTOR: true, NOZZLE: false, LEVEL: false, CONTACT: false,
       bottles: [{ position: 66, fillLevel: 285 }], // well past the station (50)
@@ -150,11 +146,10 @@ describe('WorldView', () => {
   it('does not show the actively-falling drip for a bottle that has moved away from the station, even with NOZZLE on — the drip stays pinned to the nozzle\'s fixed position', () => {
     // The falling-drip is the nozzle actively dripping right now, not the
     // puddle already spilled — the nozzle is a fixed fixture, so it can
-    // only be dripping onto whatever bottle currently sits under it (Mai,
-    // 2026-10-01: "ノズルから今現在溢れてる水はその場にあり続ける"). With
+    // only be dripping onto whatever bottle currently sits under it. With
     // no bottle at the station, NOZZLE being on legitimately sprays the
-    // floor instead (§6.4 addendum) — `.falling-drip--short` is that
-    // separate, nozzle-pinned floor drip and is expected here; only the
+    // floor instead (§6.4) — `.falling-drip--short` is that separate,
+    // nozzle-pinned floor drip and is expected here; only the
     // bottle-mouth `.falling-drip` (without the `--short` modifier) must
     // be absent.
     const state = {
@@ -261,13 +256,11 @@ describe('WorldView', () => {
   });
 
   it('keeps adding more rows of water drops without ever plateauing, no matter how saturated the gap already is', () => {
-    // Mai's feedback, 2026-10-01: an earlier version signaled "still
-    // accumulating" once a gap was packed densely by growing each drop's
-    // radius, asymptotically approaching a fixed cap — "ある程度の量に
-    // なると増えなくなる" (once it reaches a certain amount, it stops
-    // increasing). An asymptotic approach to any fixed cap eventually
-    // becomes imperceptible no matter how it's tuned; replaced with
-    // literally more rows, a hard linear addition with no such cap.
+    // Growing each drop's radius toward a fixed cap, once a gap is packed
+    // densely, would eventually become imperceptible no matter how it's
+    // tuned, since an asymptotic approach to any fixed cap converges by
+    // construction; replaced with literally more rows, a hard linear
+    // addition with no such cap.
     const stateFor = (fillLevel) => ({
       RUN: true, MOTOR: false, NOZZLE: true, LEVEL: true, CONTACT: true,
       bottles: [
@@ -517,10 +510,7 @@ describe('WorldView', () => {
   it('translates a floor puddle smoothly as its own position moves (floorPuddles ride the belt under MOTOR), instead of recomputing the whole shape', () => {
     // Mirrors the bottle-puddle translation test below, but for a floor
     // puddle moved purely by its own `position` field advancing (as
-    // worldSim.js's advance() now does under MOTOR — 2026-10-01, Mai's
-    // feedback that the floor puddle staying fixed at the station forever
-    // didn't match how the bottle-side puddle already travels: "水がずっ
-    // と定位置に固定されてるのがよくわからない").
+    // worldSim.js's advance() does under MOTOR).
     const stateFor = (position) => ({
       RUN: true, MOTOR: true, NOZZLE: false, LEVEL: false, CONTACT: false,
       bottles: [],

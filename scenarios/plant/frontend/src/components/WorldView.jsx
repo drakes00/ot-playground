@@ -107,12 +107,10 @@ const MIN_DROP_SPACING = LANE_DROP_R * 3;
 // the belt's own surface (front/back, i.e. further from PUDDLE_BASE_Y) —
 // the same way a real puddle overflowing a bounded trough spills over
 // its sides, rather than the drops already there somehow growing larger
-// to compensate. An earlier version signaled "still accumulating" once
-// boxed in by growing each drop's radius, asymptotically approaching a
-// fixed cap — which is exactly what Mai reported, 2026-10-01: "ある程度
-// の量になると増えなくなる." An asymptotic approach to ANY fixed cap is,
-// by construction, eventually imperceptible no matter how the curve is
-// tuned — the fix isn't a better curve, it's not having a cap at all.
+// to compensate. Growing each drop's radius toward a fixed cap instead
+// would eventually become imperceptible no matter how the curve is
+// tuned, since an asymptotic approach to ANY fixed cap converges by
+// construction — rows, not radius, are what stay visible at any amount.
 // Literally adding another row per overflow of `maxFittingDrops` is a
 // hard linear addition with no ceiling (short of MAX_LANE_DROPS, a pure
 // rendering-cost safety net), so there's no amount large enough to make
@@ -130,11 +128,10 @@ function jitter(seed) {
 
 // Returns `{ dx, dy, r }` — dx is an offset FROM `centerX`, not an absolute
 // pixel coordinate. This is what lets stableLaneDrops() below cache a
-// layout and keep re-centering it on a moving `centerX` every render
-// (Mai's direction, 2026-10-01: a bottle's own puddle should travel WITH
-// it once it leaves the station — "水もレーンと一緒に移動するべきでしょ").
-// An absolute cx baked into the cache at computation time would stay
-// frozen in place even as the bottle moved on; a relative dx translates
+// layout and keep re-centering it on a moving `centerX` every render, so
+// a bottle's own puddle travels with it once it leaves the station: an
+// absolute cx baked into the cache at computation time would stay frozen
+// in place even as the bottle moved on, while a relative dx translates
 // along with it for free.
 function laneDrops(amount, centerX, minX, maxX) {
   const count = Math.min(MAX_LANE_DROPS, 1 + Math.floor(amount / 15));
@@ -209,10 +206,9 @@ function laneDrops(amount, centerX, minX, maxX) {
       // "keeps drops shallow and ground-level" below) — this reads
       // unambiguously as water overflowing off the edge of the conveyor
       // instead. A hard linear addition per row, with no cap beyond
-      // MAX_LANE_DROPS, is the actual fix for "ある程度の量になると増え
-      // なくなる" (2026-10-01) — unlike the earlier asymptotic
-      // radius-growth signal it replaces, there is no amount large
-      // enough to make this growth stop being visible.
+      // MAX_LANE_DROPS, means there is no amount large enough to make
+      // this growth stop being visible, unlike an asymptotic
+      // radius-growth signal would be.
       const dy = rowIndex === 0
         ? inRowWave
         : OVERFLOW_ROW_OFFSET + (rowIndex - 1) * OVERFLOW_ROW_GAP + inRowWave * 0.5;
@@ -370,17 +366,13 @@ export function WorldView({ state, connected = true }) {
   const stationX = toX(STATION_POSITION);
   // One cache PER floor puddle, keyed by its index in `floorPuddles` —
   // same reasoning as bottlePuddleCachesRef below: since a floor puddle
-  // now travels with the belt (worldSim.js's floorPuddles, 2026-10-01 —
-  // Mai's feedback: it previously stayed fixed at the station forever
-  // even while MOTOR was running, unlike the bottle-side puddle — "水が
-  // ずっと定位置に固定されてるのがよくわからない"), more than one can
+  // travels with the belt (worldSim.js's floorPuddles), more than one can
   // exist at once (an old one that's moved on, a fresh one accumulating
   // at the station right now), so each needs its own independent cache.
   const floorPuddleCachesRef = useRef(new Map());
   // One cache PER overflowing bottle, keyed by its index in `bottles` —
-  // not a single shared cache. Since a bottle's own puddle no longer
-  // disappears once it leaves the station (Mai's direction, 2026-10-01:
-  // the puddle should travel WITH the departing bottle), more than one
+  // not a single shared cache. Since a bottle's own puddle travels with
+  // it rather than disappearing once it leaves the station, more than one
   // bottle can be `overflowing` at the same time: one still carrying an
   // old puddle down the belt, another freshly overflowing at the
   // station. A single shared cache would see a different `amount` from
@@ -496,23 +488,13 @@ export function WorldView({ state, connected = true }) {
           const position = Number.isFinite(bottle?.position) ? bottle.position : 0;
           // Deliberately NOT gated on being at the station — fillLevel
           // travels WITH the bottle once it leaves (worldSim.js never
-          // resets it), and per Mai's direction (2026-10-01, in response
-          // to a screen recording showing the puddle staying behind: "普通
-          // に現実的に考えて水もレーンと一緒に移動するべきでしょ" — the
-          // water is physically sitting on the belt, so of course it
-          // should travel with it) the puddle itself should too, for as
-          // long as the bottle that spilled it remains in frame. An
-          // earlier version of this gated puddle existence on `atStation`
-          // specifically to stop a stale puddle appearing under whichever
-          // *different* bottle later happened to be passing through that
-          // fixed window (found live, 2026-09-30) — that bug was really
-          // about the puddle being pinned to a FIXED location instead of
-          // the bottle's own (then-uncached, absolute-cx) position; now
-          // that stableLaneDrops() tracks the bottle via a relative dx
-          // re-centered on its current `bottleCenterX` every render (see
-          // laneDrops()'s and stableLaneDrops()'s comments above), the
-          // puddle rides along with the correct bottle automatically and
-          // the old gate is no longer needed for that purpose.
+          // resets it), and the water is physically sitting on the belt,
+          // so the puddle itself should too, for as long as the bottle
+          // that spilled it remains in frame. stableLaneDrops() tracks
+          // the bottle via a relative dx re-centered on its current
+          // `bottleCenterX` every render (see laneDrops()'s and
+          // stableLaneDrops()'s comments above), so the puddle rides
+          // along with the correct bottle automatically.
           const atStation = Math.abs(position - STATION_POSITION) <= CONVEYOR_SPEED / 2;
           const overflowing = fillLevel > BOTTLE_CAPACITY + FILL_RATE;
           const overflowAmount = Math.max(0, fillLevel - BOTTLE_CAPACITY);
@@ -556,19 +538,16 @@ export function WorldView({ state, connected = true }) {
                 // show water actively overflowing the opening right now.
                 // Gated on NOZZLE itself, not just `overflowing`: fillLevel
                 // never resets once a bottle has overflowed, so gating on
-                // the accumulated amount alone kept the drip falling
-                // forever even after NOZZLE_MAINTENANCE was cleared and
-                // NOZZLE genuinely closed again (found live, 2026-09-30).
+                // the accumulated amount alone would keep the drip falling
+                // forever even after NOZZLE genuinely closes again.
                 // Also gated on `atStation`, unlike the puddle itself
-                // (see the long comment above `overflowing`): the nozzle
-                // is a fixed fixture, not something that travels with the
+                // (see the comment above `overflowing`): the nozzle is a
+                // fixed fixture, not something that travels with the
                 // bottle, so it can only actually be dripping onto a
-                // bottle that's currently under it — per Mai's direction
-                // (2026-10-01, "ノズルから今現在溢れてる水はその場に
-                // あり続ける"), the active drip stays pinned to the
-                // nozzle's own fixed position, while the puddle it has
-                // already left behind on a departed bottle travels on
-                // with that bottle instead.
+                // bottle that's currently under it — the active drip
+                // stays pinned to the nozzle's own fixed position, while
+                // the puddle it has already left behind on a departed
+                // bottle travels on with that bottle instead.
                 <circle cx={bottleCenterX} cy={y} r={2} className="falling-drip" />
               )}
             </g>

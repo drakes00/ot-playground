@@ -1,7 +1,7 @@
 [project]
 name = "ot-playground-plant-client"
 version = "0.1.0"
-description = "Standalone GTK3 operator client for VirtuaPlant Web's Modbus TCP server"
+description = "Operator clients (GTK3 and headless) for OT Playground's plant Modbus TCP server"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
