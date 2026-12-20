@@ -3,38 +3,70 @@
 [![Plant tests](https://github.com/drakes00/ot-playground/actions/workflows/docker-build.yml/badge.svg)](https://github.com/drakes00/ot-playground/actions/workflows/docker-build.yml)
 [![Car tests](https://github.com/drakes00/ot-playground/actions/workflows/car-docker-build.yml/badge.svg)](https://github.com/drakes00/ot-playground/actions/workflows/car-docker-build.yml)
 [![Release](https://github.com/drakes00/ot-playground/actions/workflows/release.yaml/badge.svg)](https://github.com/drakes00/ot-playground/actions/workflows/release.yaml)
-[![License](https://img.shields.io/github/license/drakes00/ot-playground)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/drakes00/ot-playground)](https://github.com/drakes00/ot-playground/releases/latest)
 
-Two self-contained, Dockerized ICS/CAN simulators for security teaching: a
-Modbus TCP bottle-filling plant and a car with ECUs on a simulated CAN bus
-with real frame arbitration. Both run as ordinary, unprotected industrial
-targets — no attack tooling here beyond the plant's example scripts — meant
-to be attacked from the outside with standard tools, in a classroom.
+Two self-contained, Dockerized simulators for teaching the security of industrial and automotive
+networks: a bottle-filling plant controlled over Modbus TCP, and a car whose ECUs talk over a
+simulated CAN bus. Each one runs as a single container with a web GUI, and is meant to be
+attacked from the outside with standard tools.
 
-Originally built by [Mai Igarashi](https://github.com/m41-o) during an
-internship at LIMOS (UMR CNRS 6158), Université Clermont Auvergne,
-supervised by [Maxime Puys](https://github.com/drakes00), who maintains it.
-The plant started as a from-scratch rewrite of
-[VirtuaPlant](https://github.com/drakes00/virtuaplant) (not a port — see
-`scenarios/plant/ARCHITECTURE.md` §1); the car scenario has no counterpart
-in the original.
+> **These simulators are vulnerable on purpose.** The plant's Modbus TCP server has no
+> authentication and no encryption, and nothing on the car's CAN bus is authenticated, exactly
+> like the real protocols. They exist so that students can practise attacking and defending a
+> target that is safe to break. Do not "fix" them, and do not take them for a model of a secure
+> design.
+
+This project has been inspired by [VirtuaPlant](https://github.com/drakes00/virtuaplant).
+
+---
 
 ## Scenarios
 
-Each scenario is self-contained: its own backend, frontend, Dockerfile and
-documentation. They share no code and can be built and run independently.
+Each scenario is self-contained: its own backend, frontend, Dockerfile and documentation. They
+share no code and can be built and run independently.
 
 | Scenario | Protocol | Folder | Start here |
 |---|---|---|---|
-| Bottle-filling plant | Modbus TCP (port 502), WebSocket GUI (port 3000) | `scenarios/plant/` | `scenarios/plant/README.md` |
-| Car with ECUs on a CAN bus | SocketCAN (`vcan0`, `vcanbus`), WebSocket GUI (port 3000) | `scenarios/car/` | `scenarios/car/README.md` |
+| Bottle-filling plant | Modbus TCP (port 502), WebSocket GUI (port 3000) | `scenarios/plant/` | [`scenarios/plant/README.md`](scenarios/plant/README.md) |
+| Car with ECUs on a CAN bus | SocketCAN (`vcan0`, `vcanbus`), WebSocket GUI (port 3000) | `scenarios/car/` | [`scenarios/car/README.md`](scenarios/car/README.md) |
 
-Both GUIs use port 3000, so run one scenario at a time on a machine.
+### Bottle-filling plant
 
-## Quick start
+![The plant: a conveyor with bottles, and the register table next to it](docs/images/plant.png)
 
-Pull the released images from GitHub Container Registry — no build needed:
+A conveyor brings bottles under a nozzle. A soft PLC runs a state machine on a 100 ms scan cycle
+and drives the conveyor motor and the nozzle from two sensors. What you can do with it:
+
+- Read and write Coils and Discrete Inputs with any Modbus client, and see why a sensor cannot be
+  written but an actuator can.
+- Watch the scan cycle undo a forced `MOTOR` or `NOZZLE` write within one tick.
+- Engage the maintenance Coils, which suspend that undoing the way a PLC's force-I/O feature does,
+  and overflow a bottle.
+- Compare the unprotected port 502 with the opt-in MODBUS/TCP Security endpoint (mutual TLS with
+  Operator and Viewer roles) on port 802.
+
+### Car on a CAN bus
+
+![The car: a top view, speed and engine gauges, the CAN message table and the node states](docs/images/car.png)
+
+Pedals, steering, brake, engine, body control module, dashboard and power steering are separate
+nodes exchanging the frames of a real DBC file on a bus with bit-level arbitration. Standard
+tools attach to two virtual interfaces: `vcan0` to inject frames and `vcanbus` to read what won
+arbitration. What you can do with it:
+
+- Sniff the traffic with `candump`, `cansniffer` or Wireshark, and decode it with the DBC file using `cantools`.
+- Forge an accelerator, brake or steering frame and see the car react, since the power steering
+  ECU applies the steering message to the vehicle.
+- Flood the bus with a low identifier and watch the other nodes lose arbitration.
+- Send frames that collide with a real node's and watch its transmit and receive error counters
+  climb through error-active, error-passive and bus-off.
+
+---
+
+## Getting started
+
+Pull the released images from the GitHub Container Registry:
 
 ```sh
 docker run -d --name plant -p 502:502 -p 3000:3000 \
@@ -44,54 +76,69 @@ docker run -d --name car --cap-add NET_ADMIN -p 3000:3000 \
   ghcr.io/drakes00/ot-playground/car:latest
 ```
 
-Then open `http://localhost:3000`. The car needs the host's `vcan` kernel
-module available (`sudo modprobe vcan` once, if it isn't already); see
-`scenarios/car/ARCHITECTURE.md` §5.
+Then open `http://localhost:3000`. Both GUIs use port 3000, so run one scenario at a time.
 
-Building from source instead (for development, or to pin an exact commit):
+The car needs a Linux host with the `vcan` kernel module (`sudo modprobe vcan`, once). On macOS
+or Windows, run it in a Linux virtual machine. See [`scenarios/car/ARCHITECTURE.md`](scenarios/car/ARCHITECTURE.md) §5.
+
+To build the images from source instead:
 
 ```sh
 docker build -t ot-playground-plant scenarios/plant
-docker run -d --name plant -p 502:502 -p 3000:3000 ot-playground-plant
-
 docker build -t ot-playground-car scenarios/car
-docker run -d --name car --cap-add NET_ADMIN -p 3000:3000 ot-playground-car
 ```
 
-## Releases
+---
 
-A pushed tag matching `v*.*.*` builds both images, scans them (Trivy:
-vulnerabilities and secrets, blocking on a fixable critical/high), attests
-build provenance and an SBOM, publishes them to
-`ghcr.io/drakes00/ot-playground/{plant,car}`, and creates a GitHub
-Release with auto-generated notes — see
-`.github/workflows/release.yaml`. A final version (`v1.2.3`) also gets
-`1.2` and `latest`; a pre-release tag (`v1.2.3-rc1`) gets only its own
-exact tag.
+## Documentation
 
-## Repository layout
+| | |
+|---|---|
+| [`scenarios/plant/README.md`](scenarios/plant/README.md) | running the plant, its layout and its tests |
+| [`scenarios/plant/ARCHITECTURE.md`](scenarios/plant/ARCHITECTURE.md) | the plant's design: soft PLC, world simulation, Modbus servers |
+| [`scenarios/plant/REGISTER_MAP.md`](scenarios/plant/REGISTER_MAP.md) | the Modbus register map and control logic, for writing your own client |
+| [`scenarios/plant/attacks/README.md`](scenarios/plant/attacks/README.md) | the example attack scripts |
+| [`scenarios/plant/client/README.md`](scenarios/plant/client/README.md) | the GTK operator client |
+| [`scenarios/car/README.md`](scenarios/car/README.md) | running the car, its layout and its tests |
+| [`scenarios/car/ARCHITECTURE.md`](scenarios/car/ARCHITECTURE.md) | the car's design: bus model, ECUs, physics, SocketCAN |
+| [`scenarios/car/CAN_MATRIX.md`](scenarios/car/CAN_MATRIX.md) | every CAN message: identifier, signals, sender, receivers, cycle time |
 
+---
+
+## Quality and testing
+
+```sh
+# plant
+(cd scenarios/plant/backend  && npm ci && npm test)
+(cd scenarios/plant/frontend && npm ci && npm test)
+(cd scenarios/plant/attacks  && uv sync --locked && uv run pytest)
+
+# car
+(cd scenarios/car/backend  && uv sync --locked && uv run pytest && ./test-in-netns.sh)
+(cd scenarios/car/frontend && npm ci && npm test)
 ```
-scenarios/
-  plant/    backend/ frontend/ attacks/ client/ Dockerfile ARCHITECTURE.md REGISTER_MAP.md
-  car/      backend/ frontend/ Dockerfile ARCHITECTURE.md CAN_MATRIX.md
-.github/workflows/    one workflow per component, plus release.yaml
-CLAUDE.md             conventions and constraints for contributors
-LICENSE               PolyForm Noncommercial 1.0.0
-```
 
-## Contributing
+`test-in-netns.sh` runs the car's full suite, including the tests that need real `vcan`
+interfaces, inside a user and network namespace, so it needs no root. Each scenario's Docker
+image is also built and exercised on every push by GitHub Actions.
 
-`CLAUDE.md` has the conventions and non-negotiable constraints (notably:
-the plain Modbus TCP server stays genuinely unprotected — that is the
-point of the target, not an oversight). Each scenario's own `README.md`
-and `ARCHITECTURE.md` cover running its tests locally; CI runs the same
-commands on every push and pull request.
+---
 
 ## License
 
-PolyForm Noncommercial 1.0.0 — see [`LICENSE`](LICENSE). Free for
-noncommercial use, including by any educational, charitable, public-research
-or government institution regardless of funding. Not a license to sell this
-project, repackage it, or host it as a commercial product or service; get in
-touch with the maintainer for that.
+This project is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Any
+noncommercial purpose is permitted, which the license spells out as including personal study,
+hobby projects and use by charities, schools, public research organisations and government
+bodies. It grants no license for commercial use, such as selling or hosting it as a product or
+service. The `LICENSE` file is the terms; this paragraph is not.
+
+It is provided *as is*, without warranty.
+
+---
+
+## Acknowledgments
+
+Built by [Mai Igarashi](https://github.com/m41-o) during an internship at LIMOS (UMR CNRS 6158),
+Université Clermont Auvergne, supervised and now maintained by
+[Maxime Puys](https://github.com/drakes00). Inspired by
+[VirtuaPlant](https://github.com/drakes00/virtuaplant).
