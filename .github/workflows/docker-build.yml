@@ -10,11 +10,16 @@ on:
       - 'scenarios/plant/**'
       - '.github/workflows/docker-build.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Certs must exist BEFORE the build, not before `docker run` — the
       # Dockerfile COPYs backend/certs/ at build time (2026-10-15 fix: it
@@ -26,12 +31,12 @@ jobs:
         run: scenarios/plant/backend/certs/generate-certs.sh
 
       - name: Build image
-        run: docker build -t virtuaplant-web:ci scenarios/plant
+        run: docker build -t ot-playground-plant:ci scenarios/plant
 
       - name: Run container
         run: |
           docker run -d --name vw -p 502:502 -p 3000:3000 -p 802:802 \
-            -e MODBUS_SECURITY_ENABLED=true virtuaplant-web:ci
+            -e MODBUS_SECURITY_ENABLED=true ot-playground-plant:ci
 
       - name: Wait for HTTP and check the frontend is served
         run: |
@@ -39,7 +44,7 @@ jobs:
             curl -sf http://localhost:3000/ -o /tmp/index.html && break
             sleep 1
           done
-          grep -q "VirtuaPlant Web" /tmp/index.html
+          grep -q "OT Playground" /tmp/index.html
 
       # attacks/ dependencies are managed with uv — see
       # attacks/pyproject.toml and attacks/uv.lock.

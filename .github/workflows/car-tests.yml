@@ -10,6 +10,9 @@ on:
       - 'scenarios/car/backend/**'
       - '.github/workflows/car-tests.yml'
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,7 +20,9 @@ jobs:
       run:
         working-directory: scenarios/car/backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@v6
         with:
