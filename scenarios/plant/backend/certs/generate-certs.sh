@@ -20,12 +20,12 @@ DAYS=365
 echo "== CA =="
 openssl ecparam -name prime256v1 -genkey -noout -out ca.key
 openssl req -x509 -new -key ca.key -sha256 -days "$DAYS" -out ca.crt \
-  -subj "/O=VirtuaPlant Web Demo CA/CN=VirtuaPlant Web Demo Root CA"
+  -subj "/O=OT Playground Demo CA/CN=OT Playground Demo Root CA"
 
 echo "== Server (localhost) =="
 openssl ecparam -name prime256v1 -genkey -noout -out server.key
 openssl req -new -key server.key -out server.csr \
-  -subj "/O=VirtuaPlant Web/CN=localhost"
+  -subj "/O=OT Playground/CN=localhost"
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
   -days "$DAYS" -sha256 -out server.crt \
   -extfile <(printf "subjectAltName=DNS:localhost,IP:127.0.0.1")
@@ -36,7 +36,7 @@ gen_client() {
   echo "== Client: $role =="
   openssl ecparam -name prime256v1 -genkey -noout -out "${role,,}.key"
   openssl req -new -key "${role,,}.key" -out "${role,,}.csr" \
-    -subj "/O=VirtuaPlant Web/OU=${role}/CN=${role} client"
+    -subj "/O=OT Playground/OU=${role}/CN=${role} client"
   openssl x509 -req -in "${role,,}.csr" -CA ca.crt -CAkey ca.key -CAcreateserial \
     -days "$DAYS" -sha256 -out "${role,,}.crt"
   rm -f "${role,,}.csr"

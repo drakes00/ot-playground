@@ -1,5 +1,5 @@
 {
-  "name": "virtuaplant-web-backend",
+  "name": "ot-playground-plant-backend",
   "version": "0.1.0",
   "private": true,
   "description": "VirtuaPlant Web backend: Soft-PLC + World Simulation + Modbus TCP server + WebSocket server (see ../ARCHITECTURE.md)",

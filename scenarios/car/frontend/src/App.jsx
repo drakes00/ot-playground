@@ -8,7 +8,7 @@ function App() {
   return (
     <div className="app">
       <header className="app__header">
-        <h1>VirtuaPlant Web</h1>
+        <h1>OT Playground - Car</h1>
         <p>Car on a CAN bus</p>
         <div className="app__status">
           <span className={`dot ${connected ? 'dot--ok' : 'dot--off'}`} />

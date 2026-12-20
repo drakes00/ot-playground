@@ -25,16 +25,16 @@ function makeVector({ coils = {}, discreteInputs = {} } = {}) {
 // whole server the first time this was written (uncaught TypeError on
 // `cert.subject.split`), so this is deliberately locked down by a test.
 test('roleFromCertificate reads OU from the cert subject object', () => {
-  assert.equal(roleFromCertificate({ subject: { O: 'VirtuaPlant Web', OU: 'Operator', CN: 'Operator client' } }), 'Operator');
-  assert.equal(roleFromCertificate({ subject: { O: 'VirtuaPlant Web', OU: 'Viewer', CN: 'Viewer client' } }), 'Viewer');
+  assert.equal(roleFromCertificate({ subject: { O: 'OT Playground', OU: 'Operator', CN: 'Operator client' } }), 'Operator');
+  assert.equal(roleFromCertificate({ subject: { O: 'OT Playground', OU: 'Viewer', CN: 'Viewer client' } }), 'Viewer');
 });
 
 test('roleFromCertificate returns null (never throws) for no cert, no subject, no OU, or a malformed subject', () => {
   assert.equal(roleFromCertificate(null), null);
   assert.equal(roleFromCertificate({}), null);
-  assert.equal(roleFromCertificate({ subject: { O: 'VirtuaPlant Web', CN: 'no-ou client' } }), null);
+  assert.equal(roleFromCertificate({ subject: { O: 'OT Playground', CN: 'no-ou client' } }), null);
   assert.equal(roleFromCertificate({ subject: null }), null);
-  assert.equal(roleFromCertificate({ subject: 'O=VirtuaPlant Web\nOU=Operator' }), null, 'a string subject (wrong shape) must not throw');
+  assert.equal(roleFromCertificate({ subject: 'O=OT Playground\nOU=Operator' }), null, 'a string subject (wrong shape) must not throw');
 });
 
 test('Read Coils (FC1) returns bit-packed coil values for an Operator or Viewer (both can read)', () => {

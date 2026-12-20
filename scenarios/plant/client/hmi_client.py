@@ -88,7 +88,7 @@ def _log_action(message):
 
 class HMIWindow(Gtk.Window):
     def __init__(self, host, port, secure=False, certs_dir="../backend/certs"):
-        super().__init__(title="Bottle-filling factory - Operator Client - VirtuaPlant Web")
+        super().__init__(title="Bottle-filling factory - Operator Client - OT Playground")
 
         self.set_margin_start(20)
         self.set_margin_end(20)
@@ -158,7 +158,7 @@ class HMIWindow(Gtk.Window):
         row += 1
 
         branding = Gtk.Label()
-        branding.set_markup("<span size='small'>VirtuaPlant Web - Operator Client</span>")
+        branding.set_markup("<span size='small'>OT Playground - Operator Client</span>")
         grid.attach(branding, 0, row, 2, 1)
 
         self.show_all()

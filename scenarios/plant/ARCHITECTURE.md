@@ -1,8 +1,8 @@
-# VirtuaPlant Web — Architecture
+# OT Playground: Plant — Architecture
 
 ## 1. Overview
 
-VirtuaPlant Web is a browser-based reimplementation of
+This scenario (part of the OT Playground project) is a browser-based reimplementation of
 [VirtuaPlant](https://github.com/drakes00/virtuaplant), an open-source Python
 simulator of an industrial bottle-filling plant used for ICS/SCADA security
 teaching and research. The original is a desktop application (pygame +
