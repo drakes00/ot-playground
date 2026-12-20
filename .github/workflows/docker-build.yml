@@ -21,12 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # Certs must exist BEFORE the build, not before `docker run` — the
-      # Dockerfile COPYs backend/certs/ at build time (2026-10-15 fix: it
-      # didn't before, so mbaps silently never started in any built
-      # image, including the one Puys tested against). Generating them
-      # here is what lets the mbaps smoke test below exercise the same
-      # path a real build does.
+      # Certs must exist before the build, not before `docker run`: the
+      # Dockerfile copies backend/certs/ at build time, so the mbaps smoke
+      # test below needs them generated first.
       - name: Generate mbaps certs (scenarios/plant/backend/certs/generate-certs.sh)
         run: scenarios/plant/backend/certs/generate-certs.sh
 
@@ -46,57 +43,50 @@ jobs:
           done
           grep -q "OT Playground" /tmp/index.html
 
-      # attacks/ dependencies are managed with uv — see
-      # attacks/pyproject.toml and attacks/uv.lock.
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: '3.12'
 
-      - name: Install attacks/ dependencies
-        working-directory: scenarios/plant/attacks
-        run: uv sync --locked
+      - name: Install pymodbus for the smoke tests below
+        run: uv venv .venv-ci && uv pip install --python .venv-ci "pymodbus<3.9"
 
-      # Exercises the real attack surface end-to-end: an external Modbus
-      # TCP client (attacks/stop_all.py, unmodified) against the running
-      # container's :502, confirming RUN actually gets forced to False —
-      # the same behavior verified by hand on 2026-09-11 (ARCHITECTURE.md
-      # §9), now guarded by CI.
-      - name: Smoke test stop_all.py against the container's Modbus TCP (:502)
-        working-directory: scenarios/plant/attacks
+      # Exercises the real Modbus TCP surface end-to-end: an external
+      # client writes and reads back the RUN Coil against the running
+      # container's :502.
+      - name: Smoke test Modbus TCP (:502) against the container
         run: |
-          uv run python3 - <<'EOF'
-          from common import connect, RUN, UNIT_ID
-          c = connect()
-          c.write_coil(RUN, True, slave=UNIT_ID)
-          assert c.read_coils(RUN, count=1, slave=UNIT_ID).bits[0] is True
+          .venv-ci/bin/python3 - <<'EOF'
+          from pymodbus.client import ModbusTcpClient
+          c = ModbusTcpClient("127.0.0.1", port=502)
+          assert c.connect(), "could not connect to :502"
+          c.write_coil(0, True, slave=1)  # RUN
+          assert c.read_coils(0, count=1, slave=1).bits[0] is True
+          c.write_coil(0, False, slave=1)
+          assert c.read_coils(0, count=1, slave=1).bits[0] is False
           c.close()
-          EOF
-          timeout -s SIGINT 3 uv run python3 stop_all.py || true
-          uv run python3 - <<'EOF'
-          from common import connect, RUN, UNIT_ID
-          c = connect()
-          run = c.read_coils(RUN, count=1, slave=UNIT_ID).bits[0]
-          c.close()
-          assert run is False, f"expected RUN=False after stop_all.py flood, got {run}"
-          print("OK: stop_all.py forced RUN to False")
+          print("OK: RUN Coil round-tripped over Modbus TCP")
           EOF
 
       # Exercises the mbaps opt-in path end-to-end against the same
-      # container image (ARCHITECTURE.md §6.3): a no-cert client and a
-      # Viewer cert must both fail to write, a real Operator cert must
-      # succeed. This is the exact path that was silently broken before
-      # the 2026-10-15 Dockerfile fix (certs/generate-certs.sh output
-      # never made it into the image, so :802 never started).
+      # container image: a no-cert client and a Viewer cert must both
+      # fail to write, a real Operator cert must succeed.
       - name: Smoke test mbaps (:802) against the container
-        working-directory: scenarios/plant/attacks
         run: |
-          uv run python3 - <<'EOF'
+          .venv-ci/bin/python3 - <<'EOF'
           import ssl
           from pymodbus.client import ModbusTlsClient
-          from common import RUN, UNIT_ID
-          from mbaps_demo import build_ssl_context
 
-          CERTS = "../backend/certs"
+          RUN, UNIT_ID = 0, 1
+          CERTS = "scenarios/plant/backend/certs"
+
+          def build_ssl_context(ca_file, certfile=None, keyfile=None):
+              ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+              ctx.load_verify_locations(cafile=ca_file)
+              ctx.check_hostname = False
+              ctx.verify_mode = ssl.CERT_REQUIRED
+              if certfile and keyfile:
+                  ctx.load_cert_chain(certfile=certfile, keyfile=keyfile)
+              return ctx
 
           def attempt(certfile=None, keyfile=None):
               ctx = build_ssl_context(f"{CERTS}/ca.crt", certfile, keyfile)

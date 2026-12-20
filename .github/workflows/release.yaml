@@ -54,21 +54,16 @@ jobs:
           npm test
           npm run build
 
-      - name: Modbus attack scripts
-        working-directory: scenarios/plant/attacks
-        run: |
-          uv sync --locked
-          uv run ruff check .
-          uv run pytest -v
-
-      # pygobject (GTK3) is not installed here, same as client-tests.yml:
-      # test_common.py needs no GTK, and ruff is static analysis, so
-      # neither needs the GUI dependency actually importable.
+      # pygobject (GTK3) and its transitive dependency pycairo are not
+      # installed here, same as client-tests.yml: test_common.py needs no
+      # GTK, and ruff is static analysis, so neither needs the GUI
+      # dependency actually importable. Both uv run steps use --no-sync:
+      # a plain `uv run` re-syncs first and would try to build them.
       - name: GTK operator client (GTK-free subset)
         working-directory: scenarios/plant/client
         run: |
-          uv sync --locked --no-install-package pygobject
-          uv run ruff check .
+          uv sync --locked --no-install-package pygobject --no-install-package pycairo
+          uv run --no-sync ruff check .
           uv run --no-sync pytest -v
 
       - name: Car backend

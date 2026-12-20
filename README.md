@@ -45,6 +45,8 @@ and drives the conveyor motor and the nozzle from two sensors. What you can do w
   and overflow a bottle.
 - Compare the unprotected port 502 with the opt-in MODBUS/TCP Security endpoint (mutual TLS with
   Operator and Viewer roles) on port 802.
+- Run the 3-container topology under `scenarios/plant/mitm/` to practise a man-in-the-middle
+  attack between a Modbus client and the plant.
 
 ### Car on a CAN bus
 
@@ -97,8 +99,8 @@ docker build -t ot-playground-car scenarios/car
 | [`scenarios/plant/README.md`](scenarios/plant/README.md) | running the plant, its layout and its tests |
 | [`scenarios/plant/ARCHITECTURE.md`](scenarios/plant/ARCHITECTURE.md) | the plant's design: soft PLC, world simulation, Modbus servers |
 | [`scenarios/plant/REGISTER_MAP.md`](scenarios/plant/REGISTER_MAP.md) | the Modbus register map and control logic, for writing your own client |
-| [`scenarios/plant/attacks/README.md`](scenarios/plant/attacks/README.md) | the example attack scripts |
-| [`scenarios/plant/client/README.md`](scenarios/plant/client/README.md) | the GTK operator client |
+| [`scenarios/plant/client/README.md`](scenarios/plant/client/README.md) | the GTK and headless operator clients |
+| [`scenarios/plant/mitm/README.md`](scenarios/plant/mitm/README.md) | the 3-container man-in-the-middle topology |
 | [`scenarios/car/README.md`](scenarios/car/README.md) | running the car, its layout and its tests |
 | [`scenarios/car/ARCHITECTURE.md`](scenarios/car/ARCHITECTURE.md) | the car's design: bus model, ECUs, physics, SocketCAN |
 | [`scenarios/car/CAN_MATRIX.md`](scenarios/car/CAN_MATRIX.md) | every CAN message: identifier, signals, sender, receivers, cycle time |
@@ -111,7 +113,6 @@ docker build -t ot-playground-car scenarios/car
 # plant
 (cd scenarios/plant/backend  && npm ci && npm test)
 (cd scenarios/plant/frontend && npm ci && npm test)
-(cd scenarios/plant/attacks  && uv sync --locked && uv run pytest)
 
 # car
 (cd scenarios/car/backend  && uv sync --locked && uv run pytest && ./test-in-netns.sh)

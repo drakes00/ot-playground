@@ -77,12 +77,3 @@ recomputes `MOTOR`/`NOZZLE` from that table — from scratch, unconditionally.
   that exploited a bug in that implementation's server (every register
   type backed by the same shared memory block), not a real Modbus
   protocol weakness — it has no equivalent here.
-
-## Reference implementations
-
-`attacks/` in this repo has several working Python scripts built on the
-table above — `stop_all.py`, `deny_stop.py`, `force_maintenance_overflow.py`,
-`force_maintenance_underfill.py`, `force_maintenance_freeze.py`, and the
-read-only `recon.py` — see `attacks/README.md`. Not required reading:
-everything on this page is enough to write your own, in any language,
-from scratch.
