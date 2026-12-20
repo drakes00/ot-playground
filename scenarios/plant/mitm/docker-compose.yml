@@ -1,0 +1,48 @@
+# Three containers on one bridge network, for a Modbus TCP MITM exercise
+# (ARP spoofing between peer Docker containers works the same way it would
+# between two real hosts on a shared network segment):
+#
+#   plant     the simulator (scenarios/plant's own image), Modbus TCP on :502
+#   operator  a headless Modbus client polling the plant (client/operator_cli.py)
+#   attacker  ARP spoofing / traffic capture tools (attacker.Dockerfile),
+#             NET_ADMIN/NET_RAW to send raw ARP/IP packets
+#
+# Usage: see mitm/README.md.
+
+services:
+  plant:
+    build:
+      context: ..
+    networks:
+      mitm:
+
+  operator:
+    build:
+      context: ..
+      dockerfile: client/Dockerfile
+    command: ["operator_cli.py", "--host", "plant"]
+    stdin_open: true
+    tty: true
+    depends_on:
+      - plant
+    networks:
+      mitm:
+
+  attacker:
+    build:
+      context: .
+      dockerfile: attacker.Dockerfile
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    stdin_open: true
+    tty: true
+    depends_on:
+      - plant
+      - operator
+    networks:
+      mitm:
+
+networks:
+  mitm:
+    driver: bridge
