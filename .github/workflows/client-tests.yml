@@ -1,0 +1,42 @@
+name: GTK client tests
+
+# pygobject (GTK3) is not installed here: it needs native GTK3 dev
+# libraries this runner isn't verified to have (see client/README.md's
+# "Tests" section). test_common.py needs no GTK at all — it only tests
+# common.py's connect()/register-map-sync logic — and ruff is static
+# analysis, so neither actually needs pygobject importable. hmi_client.py
+# itself (the GTK window) is therefore not exercised here.
+
+on:
+  push:
+    paths:
+      - 'scenarios/plant/client/**'
+      - '.github/workflows/client-tests.yml'
+  pull_request:
+    paths:
+      - 'scenarios/plant/client/**'
+      - '.github/workflows/client-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scenarios/plant/client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+
+      - run: uv sync --locked --no-install-package pygobject
+
+      - run: uv run ruff check .
+
+      - run: uv run --no-sync pytest -v
