@@ -1,0 +1,229 @@
+name: Release
+
+# Builds both scenario images for a version tag and publishes them to
+# ghcr.io. Nothing else publishes: a push to main does not run this. The
+# plant and the car each get their own image
+# (ghcr.io/<owner>/<repo>/plant, .../car), both built and tagged from the
+# same git tag — there is no separate per-scenario version to keep in sync.
+#
+# The registry, attestation and report-upload steps are skipped when ACT is
+# set, so the job can be run on a developer machine without publishing
+# anything (nektos/act).
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Tests (both scenarios)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Plant backend
+        working-directory: scenarios/plant/backend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+
+      - name: Plant frontend
+        working-directory: scenarios/plant/frontend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
+
+      - name: Modbus attack scripts
+        working-directory: scenarios/plant/attacks
+        run: |
+          uv sync --locked
+          uv run ruff check .
+          uv run pytest -v
+
+      # pygobject (GTK3) is not installed here, same as client-tests.yml:
+      # test_common.py needs no GTK, and ruff is static analysis, so
+      # neither needs the GUI dependency actually importable.
+      - name: GTK operator client (GTK-free subset)
+        working-directory: scenarios/plant/client
+        run: |
+          uv sync --locked --no-install-package pygobject
+          uv run ruff check .
+          uv run --no-sync pytest -v
+
+      - name: Car backend
+        working-directory: scenarios/car/backend
+        run: |
+          uv sync --locked
+          uv run ruff check .
+          uv run pytest -v
+
+      - name: Car frontend
+        working-directory: scenarios/car/frontend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
+
+  image:
+    name: Build, check and publish ${{ matrix.name }}
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plant
+            context: scenarios/plant
+          - name: car
+            context: scenarios/car
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No layer cache is read or written: nothing another workflow stored
+      # can end up in the image.
+      - name: Build
+        env:
+          TAG: ${{ github.ref_name }}
+          REVISION: ${{ github.sha }}
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.version=${TAG#v}" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --tag "${{ matrix.name }}:release" \
+            ${{ matrix.context }}
+
+      - name: Vulnerability report
+        if: ${{ !env.ACT }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.name }}:release
+          format: sarif
+          output: trivy-${{ matrix.name }}.sarif
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Upload the report
+        if: ${{ !env.ACT }}
+        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          sarif_file: trivy-${{ matrix.name }}.sarif
+          category: ${{ matrix.name }}
+
+      - name: Refuse a fixable critical or high vulnerability, or a secret
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.name }}:release
+          format: table
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Software bill of materials
+        if: ${{ !env.ACT }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.name }}:release
+          format: cyclonedx
+          output: sbom-${{ matrix.name }}.cdx.json
+
+      - name: Log in to ghcr.io
+        if: ${{ !env.ACT }}
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # What was built, checked and scanned above is what is pushed: the
+      # same local image, under its tags.
+      - name: Push
+        id: push
+        if: ${{ !env.ACT }}
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          tags="$version"
+          # A release candidate gets its own tag only; latest and X.Y follow a final version.
+          if echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            tags="$tags ${version%.*} latest"
+          fi
+          for tag in $tags; do
+            docker tag "${{ matrix.name }}:release" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$version")
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the build
+        if: ${{ !env.ACT }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest the bill of materials
+        if: ${{ !env.ACT }}
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom-${{ matrix.name }}.cdx.json
+          push-to-registry: true
+
+  github-release:
+    name: Create the GitHub Release
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create the release, with auto-generated notes
+        if: ${{ !env.ACT }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        # gh picks the previous tag itself for --generate-notes; nothing to
+        # compute by hand, including for the very first release.
+        run: gh release create "$TAG" --title "$TAG" --generate-notes
