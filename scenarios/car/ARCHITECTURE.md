@@ -13,10 +13,10 @@ SavvyCAN). The bus model arbitrates frames by ID, which a plain Linux
 a low ID would have no effect on other messages, and the starvation and
 timeout behaviour the course wants to show would not appear.
 
-The bottle plant (`../plant/`) is a separate scenario. Its constraints in the
-root `CLAUDE.md` (#1–#6) concern Modbus and the Soft-PLC and do not apply
-to this scenario. The two scenarios share no code: each has its own
-`backend/`, `frontend/`, Dockerfile and documentation.
+The bottle plant (`../plant/`) is a separate scenario. Its design
+constraints (`../plant/ARCHITECTURE.md`) concern Modbus and the Soft-PLC
+and do not apply to this scenario. The two scenarios share no code: each
+has its own `backend/`, `frontend/`, Dockerfile and documentation.
 
 GUI controls: start/stop (ignition), accelerator, brake, steering.
 GUI displays: speedometer, tachometer, ignition lamp, bus statistics.

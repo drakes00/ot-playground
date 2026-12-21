@@ -1,6 +1,6 @@
 [project]
 name = "ot-playground-car-backend"
-version = "0.1.0"
+version = "1.0.0"
 description = "Car scenario for VirtuaPlant Web: ECUs on a simulated CAN bus"
 readme = "ARCHITECTURE.md"
 requires-python = ">=3.11"

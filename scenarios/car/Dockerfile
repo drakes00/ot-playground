@@ -18,7 +18,11 @@ COPY frontend ./
 RUN npm run build
 
 FROM python:3.12-alpine
-RUN apk add --no-cache iproute2
+# apk upgrade: the base image's own packages (busybox, sqlite-libs, ...) can lag behind
+# Alpine's current security fixes even with `docker build --pull`; this patches them at
+# build time instead of waiting for a new base image tag. Trivy's vuln scan in
+# release.yaml blocks the build on exactly this kind of fixable finding.
+RUN apk update && apk upgrade --no-cache && apk add --no-cache iproute2
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 WORKDIR /app

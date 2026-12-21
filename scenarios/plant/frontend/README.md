@@ -7,7 +7,8 @@ message format):
 - **World View** (`src/components/WorldView.jsx`) — 2D SVG render of the
   physical process (conveyor, bottles, nozzle, sensor lamps), driven
   entirely by `state_update` WebSocket messages. Renders only — no
-  simulation or control logic of its own (CLAUDE.md constraint #5).
+  simulation or control logic of its own (`../ARCHITECTURE.md` §2/§3:
+  the backend is the single source of truth).
 - **HMI** (`src/components/Hmi.jsx`) — Run/Stop control and a read-only
   table of the current register values. Manual override of individual
   actuators (MOTOR/NOZZLE) is intentionally out of scope.

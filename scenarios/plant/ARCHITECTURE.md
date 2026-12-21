@@ -3,7 +3,7 @@
 ## 1. Overview
 
 This scenario (part of the OT Playground project) is a browser-based reimplementation of
-[VirtuaPlant](https://github.com/drakes00/virtuaplant), an open-source Python
+[VirtuaPlant](https://github.com/jseidl/virtuaplant), an open-source Python
 simulator of an industrial bottle-filling plant used for ICS/SCADA security
 teaching and research. The original is a desktop application (pygame +
 pymunk world view, a pymodbus-based soft-PLC, and a GTK3 HMI). This project
@@ -638,6 +638,6 @@ running container.
 
 ## 10. References
 
-- Original simulator: [drakes00/virtuaplant](https://github.com/drakes00/virtuaplant)
+- Original simulator: [jseidl/virtuaplant](https://github.com/jseidl/virtuaplant)
   (`plants/bottle-filling/`: `world.py`, `modbus.py`, `hmi.py`, `attacks/`)
 - `modbus-serial`: [yaacov/node-modbus-serial](https://github.com/yaacov/node-modbus-serial)

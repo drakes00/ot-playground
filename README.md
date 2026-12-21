@@ -17,7 +17,7 @@ attacked from the outside with standard tools.
 > target that is safe to break. Do not "fix" them, and do not take them for a model of a secure
 > design.
 
-This project has been inspired by [VirtuaPlant](https://github.com/drakes00/virtuaplant).
+This project has been inspired by [VirtuaPlant](https://github.com/jseidl/virtuaplant).
 
 ---
 
@@ -142,4 +142,4 @@ It is provided *as is*, without warranty.
 Built by [Mai Igarashi](https://github.com/m41-o) during an internship at LIMOS (UMR CNRS 6158),
 Université Clermont Auvergne, supervised and now maintained by
 [Maxime Puys](https://github.com/drakes00). Inspired by
-[VirtuaPlant](https://github.com/drakes00/virtuaplant).
+[VirtuaPlant](https://github.com/jseidl/virtuaplant).

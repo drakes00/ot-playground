@@ -2,9 +2,8 @@
 
 The first scenario: a bottle-filling line (conveyor, fill nozzle, two
 sensors) controlled by a Soft-PLC and reachable over a real, unprotected
-Modbus TCP server on port 502. Read `ARCHITECTURE.md` for the design,
-`REGISTER_MAP.md` for the register map, and `../../CLAUDE.md` for the
-conventions and constraints.
+Modbus TCP server on port 502. Read `ARCHITECTURE.md` for the design and
+`REGISTER_MAP.md` for the register map.
 
 Every command below is run from this directory (`scenarios/plant/`).
 
@@ -69,17 +68,16 @@ docker run -d --restart=unless-stopped \
 
 Skip the cert step and `-e`/`-p 802` and the container runs exactly as
 above, just without mbaps — `:802` never opens, logged as a one-line
-`[mbaps]` warning rather than a crash. See `attacks/README.md`'s mbaps
-scripts for how to then test it.
+`[mbaps]` warning rather than a crash.
 
-**Attack scripts** (against either of the above): see `attacks/README.md`.
-Writing your own instead of using those? See `REGISTER_MAP.md` — the
-register map and control logic on their own, no design history.
+**Writing a Modbus client against either port**: see `REGISTER_MAP.md` —
+the register map and control logic on their own, no design history. This
+repository ships no attack scripts; it is meant to be attacked with
+tools and scripts you write yourself.
 
 ## Layout
 
 - `backend/`: Soft-PLC, World Simulation, Modbus TCP server, WebSocket and static file server (Node.js).
 - `frontend/`: World View and HMI (React).
-- `attacks/`: Modbus attack scripts (Python).
 - `client/`: standalone GTK operator client (Python).
 - `Dockerfile`: single image with the backend and the built frontend.

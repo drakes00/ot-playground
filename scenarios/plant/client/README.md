@@ -98,14 +98,13 @@ Both poll the register table (1s) and show:
   silently swallowed.
 
 `MOTOR`/`NOZZLE` are not directly writable from either client: they are
-recomputed unconditionally every ~100ms scan from `RUN`/`CONTACT`/`LEVEL`
-(CLAUDE.md constraint #6), so a direct write would revert before either
-client's own 1s poll could ever show it — see ARCHITECTURE.md §9.1.
+recomputed unconditionally every ~100ms scan from `RUN`/`CONTACT`/`LEVEL`,
+so a direct write would revert before either client's own 1s poll could
+ever show it — see ARCHITECTURE.md §9.1.
 
 ## What neither client does
 
 - No attack logic — these are operator tools.
 - No reimplementation of the original's five-separate-Modbus-server
   topology or its holding-register-for-everything design — see
-  `../CLAUDE.md`'s "What not to do" for why both are intentionally not
-  reproduced here either.
+  `../ARCHITECTURE.md` §4 for why neither is reproduced here.
