@@ -2,7 +2,7 @@
 # (ARP spoofing between peer Docker containers works the same way it would
 # between two real hosts on a shared network segment):
 #
-#   plant     the simulator (scenarios/plant's own image), Modbus TCP on :502
+#   plant     the simulator (released image ghcr.io/.../plant:1.0.0), Modbus TCP on :502
 #   operator  a headless Modbus client polling the plant (client/operator_cli.py)
 #   attacker  ARP spoofing / traffic capture tools (attacker.Dockerfile),
 #             NET_ADMIN/NET_RAW to send raw ARP/IP packets
@@ -11,8 +11,7 @@
 
 services:
   plant:
-    build:
-      context: ..
+    image: ghcr.io/drakes00/ot-playground/plant:1.0.0
     networks:
       mitm:
 
