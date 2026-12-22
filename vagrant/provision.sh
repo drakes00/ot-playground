@@ -86,6 +86,13 @@ echo "== Pre-building the MITM operator/attacker images =="
 # and attacker are built locally.
 docker compose -f "$REPO_DIR/scenarios/plant/mitm/docker-compose.yml" build operator attacker
 
+echo "== Building the can-tools image (car scenario, offline) =="
+# The released car image ships only iproute2, no can-utils. The lab's second
+# container (sharing the car's network namespace) needs candump/cansend/etc.;
+# lab4 installs them online with `apk add can-utils`. Pre-build a small image
+# with them baked in so that step works on the lab day with no internet.
+printf 'FROM alpine\nRUN apk add --no-cache can-utils\n' | docker build -t can-tools -
+
 chown -R "$TARGET_USER:$TARGET_USER" "$REPO_DIR"
 
 echo "== Done. Source in $REPO_DIR; images pulled: $PLANT_IMAGE, $CAR_IMAGE =="
