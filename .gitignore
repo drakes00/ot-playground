@@ -10,3 +10,7 @@ __pycache__/
 
 # Internal working notes, not part of the public project.
 CLAUDE.md
+
+# Packaged Vagrant boxes: large build artifacts (several GB), built locally
+# with `vagrant package`, never committed.
+*.box
