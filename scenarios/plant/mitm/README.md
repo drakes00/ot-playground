@@ -3,7 +3,8 @@
 Three containers on one Docker bridge network for a man-in-the-middle
 exercise against the plant's plain Modbus TCP server (`:502`):
 
-- `plant`: the simulator, built from `../`.
+- `plant`: the simulator, from the released image
+  `ghcr.io/drakes00/ot-playground/plant:1.0.0`.
 - `operator`: a headless Modbus client (`../client/operator_cli.py`)
   continuously polling `plant`, standing in for a real operator terminal.
 - `attacker`: ARP spoofing and traffic-capture tools (`attacker.Dockerfile`)

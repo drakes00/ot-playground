@@ -1,0 +1,42 @@
+# Vagrant box for the OT Playground labs (Modbus plant + CAN car).
+#
+# Provider-agnostic: works with VirtualBox and libvirt. The box is Kali
+# Rolling because the labs use Wireshark, Ettercap, can-utils and scapy,
+# which Kali ships. Provisioning (provision.sh) installs Docker and the
+# tools, pre-pulls the released simulator images and pre-builds the MITM
+# attacker/operator images, so a provisioned box runs the labs with no
+# further internet access.
+#
+#   vagrant up
+#   vagrant ssh
+#
+# Then follow labs/5/lab5.md (Modbus) or labs/4/lab4.md (CAN). The GUIs are
+# on http://localhost:3000 (forwarded to the host); Modbus is on :502, mbaps
+# on :802.
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "kalilinux/rolling"
+  config.vm.hostname = "ot-playground"
+
+  # Both GUIs listen on 3000 (run one scenario at a time); reach the web UI
+  # from the host at http://localhost:3000.
+  config.vm.network "forwarded_port", guest: 3000, host: 3000, auto_correct: true
+  # Modbus (502) and mbaps (802) stay on their standard ports inside the VM,
+  # where the labs run. VirtualBox's NAT runs unprivileged and cannot bind
+  # host ports <= 1024, so these are exposed on high host ports instead: from
+  # the host, reach plain Modbus at localhost:1502 and mbaps at localhost:1802.
+  config.vm.network "forwarded_port", guest: 502,  host: 1502, auto_correct: true
+  config.vm.network "forwarded_port", guest: 802,  host: 1802, auto_correct: true
+
+  # Docker plus two Node/Python simulator images need some room.
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = 4096
+    vb.cpus = 2
+  end
+  config.vm.provider "libvirt" do |lv|
+    lv.memory = 4096
+    lv.cpus = 2
+  end
+
+  config.vm.provision "shell", path: "provision.sh"
+end
